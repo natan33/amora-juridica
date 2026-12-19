@@ -33,7 +33,7 @@ import (
 const (
 	// URLConsulta é a consulta pública oficial do PJe/TJBA.
 	URLConsulta = "https://consultapublicapje.tjba.jus.br/pje/ConsultaPublica/listView.seam"
-	UserAgent   = "odisseu-jud-go/0.2.0 (+https://portal-processos/backend)"
+	UserAgent   = "portal-processos/0.1.0"
 )
 
 // Status possíveis de uma consulta ao portal.
@@ -75,13 +75,20 @@ type Opcoes struct {
 
 // Cliente consulta o portal público do TJBA/PJe.
 type Cliente struct {
-	urlBase string
-	http    *http.Client
+	urlBase   string
+	timeout   time.Duration
+	transport http.RoundTripper
 }
 
 // Novo cria o cliente com as opções dadas.
 func Novo(op Opcoes) *Cliente {
-	c := &Cliente{urlBase: op.URLBase, http: op.HTTPClient}
+	c := &Cliente{urlBase: op.URLBase, timeout: op.Timeout}
+	if op.HTTPClient != nil {
+		c.transport = op.HTTPClient.Transport
+		if c.timeout <= 0 {
+			c.timeout = op.HTTPClient.Timeout
+		}
+	}
 	if c.urlBase == "" {
 		// TJBA_CONSULTA_URL permite apontar para outro host oficial
 		// do mesmo portal (ex.: pje1g-consulta.tjba.jus.br).
@@ -90,15 +97,36 @@ func Novo(op Opcoes) *Cliente {
 	if c.urlBase == "" {
 		c.urlBase = URLConsulta
 	}
-	if c.http == nil {
-		jar, _ := cookiejar.New(nil)
-		timeout := op.Timeout
-		if timeout <= 0 {
-			timeout = 60 * time.Second
-		}
-		c.http = &http.Client{Timeout: timeout, Jar: jar}
+	if c.timeout <= 0 {
+		c.timeout = 60 * time.Second
 	}
 	return c
+}
+
+// sessao cria cliente+jar novos por consulta: usuários simultâneos
+// nunca dividem cookies/ViewState do JSF. Redirect só para o mesmo
+// host oficial (anti-SSRF via HTML do portal).
+func (c *Cliente) sessao() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	base, _ := url.Parse(c.urlBase)
+	return &http.Client{
+		Timeout: c.timeout, Jar: jar, Transport: c.transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("redirecionamentos demais")
+			}
+			if base == nil || req.URL.Host != base.Host || req.URL.Scheme != base.Scheme {
+				return fmt.Errorf("redirecionamento para outro host bloqueado")
+			}
+			return nil
+		},
+	}
+}
+
+func (c *Cliente) mesmoHost(endereco string) bool {
+	base, err1 := url.Parse(c.urlBase)
+	alvo, err2 := url.Parse(endereco)
+	return err1 == nil && err2 == nil && alvo.Host == base.Host && alvo.Scheme == base.Scheme
 }
 
 func (c *Cliente) base(numero string) Resultado {
@@ -133,8 +161,9 @@ func (c *Cliente) Consultar(ctx context.Context, numeroTexto string) *Resultado 
 		return &r
 	}
 
+	sessao := c.sessao()
 	// 1) GET da página de consulta: sessão (cookies) + formulário JSF.
-	pagina, status, err := c.requisitar(ctx, http.MethodGet, c.urlBase, nil)
+	pagina, status, err := c.requisitar(ctx, sessao, http.MethodGet, c.urlBase, nil)
 	if err != nil {
 		r.Status, r.Erro = StatusErro, erroRede("abrir a consulta pública", err)
 		return &r
@@ -159,7 +188,7 @@ func (c *Cliente) Consultar(ctx context.Context, numeroTexto string) *Resultado 
 	// 2) POST do formulário JSF com os trechos do número CNJ.
 	valores := formulario.valoresPara(numero)
 	destino := resolverURL(c.urlBase, formulario.acao)
-	resposta, status, err := c.requisitar(ctx, http.MethodPost, destino, valores)
+	resposta, status, err := c.requisitar(ctx, sessao, http.MethodPost, destino, valores)
 	if err != nil {
 		r.Status, r.Erro = StatusErro, erroRede("pesquisar", err)
 		return &r
@@ -185,7 +214,7 @@ func (c *Cliente) Consultar(ctx context.Context, numeroTexto string) *Resultado 
 	// podem já estar na própria resposta em alguns layouts.
 	detalhe := resposta
 	if link := linkDetalhe(resposta); link != "" {
-		corpo, statusDetalhe, errDetalhe := c.requisitar(ctx,
+		corpo, statusDetalhe, errDetalhe := c.requisitar(ctx, sessao,
 			http.MethodGet, resolverURL(destino, link), nil)
 		if errDetalhe == nil && statusDetalhe == http.StatusOK {
 			if exigeCaptcha(corpo) {
@@ -224,8 +253,11 @@ func (c *Cliente) bloqueadoCaptcha(r *Resultado) *Resultado {
 	return r
 }
 
-func (c *Cliente) requisitar(ctx context.Context, metodo, endereco string,
-	valores url.Values) (string, int, error) {
+func (c *Cliente) requisitar(ctx context.Context, sessao *http.Client,
+	metodo, endereco string, valores url.Values) (string, int, error) {
+	if !c.mesmoHost(endereco) {
+		return "", 0, fmt.Errorf("endereço fora do host oficial do TJBA bloqueado")
+	}
 	var corpo io.Reader
 	if valores != nil {
 		corpo = strings.NewReader(valores.Encode())
@@ -239,7 +271,7 @@ func (c *Cliente) requisitar(ctx context.Context, metodo, endereco string,
 	if valores != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := sessao.Do(req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -429,6 +461,7 @@ var (
 	reEspacos  = regexp.MustCompile(`\s+`)
 	reLinha    = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr>`)
 	reCelula   = regexp.MustCompile(`(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>`)
+	reCPF      = regexp.MustCompile(`\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b`)
 	reDataHora = regexp.MustCompile(
 		`(\d{2})/(\d{2})/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?`)
 )
@@ -476,8 +509,9 @@ func ExtrairMovimentacoes(pagina string) []Movimentacao {
 		if dataISO == "" || nome == "" {
 			continue
 		}
-		if len(nome) > 300 {
-			nome = nome[:300]
+		nome = reCPF.ReplaceAllString(nome, "[documento oculto]")
+		if runas := []rune(nome); len(runas) > 200 {
+			nome = string(runas[:200])
 		}
 		chave := dataISO + "|" + nome
 		if vistas[chave] {

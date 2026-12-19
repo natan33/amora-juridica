@@ -41,23 +41,48 @@ export interface RespostaProcesso {
   };
   fontes: Record<string, string>;
   avisos: string[];
+  consultado_em?: string;
+  comparacao?: { diferenca_dias?: number; fonte_mais_recente?: string };
 }
 
 // Vazio = mesma origem (Docker serve front+back juntos).
 // Front separado (ex.: Cloudflare Pages): VITE_API_URL=https://api...
-const BASE = import.meta.env.VITE_API_URL ?? "";
+const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+
+const ERRO_SIMPLES =
+  "Não conseguimos consultar agora. Confira sua internet e tente de novo em alguns minutos.";
 
 export async function consultarProcesso(
   numero: string,
-  sinal?: AbortSignal,
 ): Promise<RespostaProcesso> {
-  const resposta = await fetch(
-    `${BASE}/api/processo?numero=${encodeURIComponent(numero)}`,
-    { signal: sinal },
-  );
-  const corpo = (await resposta.json()) as RespostaProcesso & { erro?: string };
-  if (!resposta.ok && !corpo.explicacao) {
-    throw new Error(corpo.erro ?? "Não conseguimos consultar agora.");
+  const controlador = new AbortController();
+  const relogio = setTimeout(() => controlador.abort(), 25000);
+  try {
+    const resposta = await fetch(
+      `${BASE}/api/processo?numero=${encodeURIComponent(numero)}`,
+      { signal: controlador.signal },
+    );
+    let corpo: (RespostaProcesso & { erro?: string }) | null = null;
+    try {
+      corpo = (await resposta.json()) as RespostaProcesso & { erro?: string };
+    } catch {
+      corpo = null; // ex.: 502 HTML de proxy — nunca mostrar cru
+    }
+    if (!corpo || (!resposta.ok && !corpo.explicacao)) {
+      throw new Error(
+        resposta.status === 429
+          ? "Muitas consultas seguidas. Espere um minuto e tente de novo."
+          : ERRO_SIMPLES,
+      );
+    }
+    return corpo;
+  } catch (e) {
+    if (e instanceof Error && e.message !== ERRO_SIMPLES &&
+        !e.message.startsWith("Muitas consultas")) {
+      throw new Error(ERRO_SIMPLES);
+    }
+    throw e;
+  } finally {
+    clearTimeout(relogio);
   }
-  return corpo;
 }

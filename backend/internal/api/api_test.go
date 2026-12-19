@@ -142,3 +142,29 @@ func TestRateLimit(t *testing.T) {
 		t.Errorf("saúde não entra no limite: %d", status)
 	}
 }
+
+func TestProcessoSigilosoNaoExibe(t *testing.T) {
+	resposta := strings.Replace(respostaDataJud, `"nivelSigilo":0`, `"nivelSigilo":1`, 1)
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, resposta, nil
+	})
+	_, corpo := chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	if corpo["encontrado"] != false || corpo["processo"] != nil {
+		t.Errorf("sigiloso não pode ser exibido: %v", corpo)
+	}
+}
+
+func TestProcessoDeOutroNumeroNaoExibe(t *testing.T) {
+	resposta := strings.Replace(respostaDataJud,
+		`"numeroProcesso":"00008323520184013202"`,
+		`"numeroProcesso":"00008323520184013203"`, 1)
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, resposta, nil
+	})
+	_, corpo := chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	if corpo["encontrado"] != false || corpo["processo"] != nil {
+		t.Errorf("hit de outro número não pode ser exibido: %v", corpo)
+	}
+}

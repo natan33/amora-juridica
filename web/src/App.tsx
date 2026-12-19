@@ -5,18 +5,18 @@ import { completo, mascarar, soDigitos } from "./mascara";
 // Tradução simples dos andamentos mais comuns. É explicação geral,
 // não interpretação do caso da pessoa.
 const SIGNIFICADOS: [RegExp, string][] = [
-  [/distribui/i, "O processo entrou no tribunal e foi encaminhado para uma vara."],
-  [/conclus/i, "O processo foi enviado para o juiz decidir ou despachar."],
-  [/juntada/i, "Um documento ou petição foi anexado ao processo."],
-  [/intima/i, "Alguém do processo foi avisado oficialmente de um ato ou prazo."],
-  [/cita/i, "A outra parte foi chamada oficialmente para o processo."],
-  [/sentença|sentenca|julgamento/i, "Houve uma decisão importante do juiz. Leia o teor no site do tribunal ou fale com seu advogado."],
-  [/despacho/i, "O juiz deu uma ordem ou andamento simples no processo."],
-  [/audiência|audiencia/i, "Foi marcada ou aconteceu uma audiência."],
-  [/expedição|expedicao|mandado/i, "O cartório emitiu um documento para cumprir alguma ordem."],
-  [/arquiv/i, "O processo foi guardado/encerrado na secretaria."],
-  [/baixa/i, "O processo foi encerrado ou enviado para outro lugar."],
-  [/recurso|apelação|apelacao/i, "Alguém pediu revisão da decisão em instância superior."],
+  [/\b(sentença|sentenca|julgamento|acórdão|acordao)\b/i, "Houve uma decisão importante do juiz. Leia o teor no site do tribunal ou fale com seu advogado."],
+  [/\bdistribui/i, "O processo entrou no tribunal e foi encaminhado para uma vara."],
+  [/\bconclus/i, "O processo foi enviado para o juiz decidir ou despachar."],
+  [/\bjuntada\b/i, "Um documento ou petição foi anexado ao processo."],
+  [/\bintima/i, "Alguém do processo foi avisado oficialmente de um ato ou prazo."],
+  [/\bcitação\b|\bcitacao\b/i, "A outra parte foi chamada oficialmente para o processo."],
+  [/\bdespacho\b/i, "O juiz deu uma ordem ou andamento simples no processo."],
+  [/\b(audiência|audiencia)\b/i, "Foi marcada ou aconteceu uma audiência."],
+  [/\b(expedição|expedicao|mandado)\b/i, "O cartório emitiu um documento para cumprir alguma ordem."],
+  [/\barquiv/i, "O processo foi guardado/encerrado na secretaria."],
+  [/\bbaixa\b/i, "O processo foi encerrado ou enviado para outro lugar."],
+  [/\b(recurso|apelação|apelacao)\b/i, "Alguém pediu revisão da decisão em instância superior."],
 ];
 
 function significado(nome: string): string | undefined {
@@ -25,11 +25,16 @@ function significado(nome: string): string | undefined {
 
 function dataSimples(iso?: string): string {
   if (!iso) return "data não informada";
-  const data = new Date(iso);
-  if (Number.isNaN(data.getTime())) return iso;
-  return data.toLocaleDateString("pt-BR", {
-    day: "2-digit", month: "long", year: "numeric",
-  });
+  // Data sem hora de verdade é tratada como data (sem deslocar o dia
+  // por fuso): lê ano/mês/dia direto do texto ISO.
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+  if (!m) return "data não informada";
+  const meses = ["janeiro","fevereiro","março","abril","maio","junho",
+    "julho","agosto","setembro","outubro","novembro","dezembro"];
+  const base = `${Number(m[3])} de ${meses[Number(m[2]) - 1]} de ${m[1]}`;
+  const hora = m[4] && !(m[4] === "00" && m[5] === "00")
+    ? `, às ${m[4]}h${m[5]}` : "";
+  return base + hora;
 }
 
 type Estado =
@@ -47,6 +52,7 @@ export default function App() {
 
   async function buscar(evento: React.FormEvent) {
     evento.preventDefault();
+    if (estado.tipo === "buscando") return;
     if (!completo(numero)) {
       setEstado({
         tipo: "erro",
@@ -95,11 +101,17 @@ export default function App() {
           inputMode="numeric"
           autoComplete="off"
           aria-describedby="ajuda contador"
+          aria-invalid={estado.tipo === "erro"}
           placeholder="0000000-00.0000.0.00.0000"
           value={numero}
-          onChange={(e) => setNumero(mascarar(e.target.value))}
+          onChange={(e) => {
+            setNumero(mascarar(e.target.value));
+            if (estado.tipo === "resultado" || estado.tipo === "erro") {
+              setEstado({ tipo: "inicio" });
+            }
+          }}
         />
-        <p id="contador" className="contador" aria-live="polite">
+        <p id="contador" className="contador">
           {digitos === 20
             ? "Número completo. Agora toque em Consultar."
             : `${digitos} de 20 números digitados`}
@@ -142,6 +154,10 @@ export default function App() {
 
 function Resultado({ resposta }: { resposta: RespostaProcesso }) {
   const { explicacao, processo, tjba } = resposta;
+  const [mostrarTodas, setMostrarTodas] = useState(false);
+  const visiveis = processo
+    ? (mostrarTodas ? processo.movimentacoes : processo.movimentacoes.slice(0, 50))
+    : [];
   return (
     <section aria-label="Resultado da consulta">
       <div className="cartao">
@@ -153,11 +169,24 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
             foi digitado errado. Confira no documento e tente de novo.
           </p>
         )}
-        {explicacao.valido && !resposta.encontrado && (
+        {explicacao.valido && resposta.fontes.datajud === "erro" && !processo && (
+          <p className="alerta" role="alert">
+            Não conseguimos consultar a base nacional agora — isso é falha
+            nossa ou da base, não quer dizer que o processo não existe.
+            Tente de novo em alguns minutos.
+          </p>
+        )}
+        {explicacao.valido && resposta.fontes.datajud === "nao_encontrado" && !resposta.encontrado && (
           <p className="alerta">
             Não encontramos o andamento desse processo na base nacional agora.
             Isso não quer dizer que ele não existe: pode estar em sigilo, ainda
             não ter sido enviado pelo tribunal ou a base estar atrasada.
+          </p>
+        )}
+        {explicacao.valido && resposta.fontes.datajud === "sem_consulta_publica" && (
+          <p className="alerta">
+            Esse tribunal não tem consulta pública na base nacional.
+            Consulte direto no site do tribunal.
           </p>
         )}
       </div>
@@ -172,6 +201,7 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
             {processo.data_ajuizamento && (<><dt>Começou em</dt><dd>{dataSimples(processo.data_ajuizamento)}</dd></>)}
             <dt>Movimentações</dt>
             <dd>{processo.total_movimentacoes} no total</dd>
+            {processo.ultima_atualizacao_base && (<><dt>Base atualizada em</dt><dd>{dataSimples(processo.ultima_atualizacao_base)}</dd></>)}
           </dl>
           {processo.ultima_movimentacao && (
             <p className="ultima">
@@ -187,7 +217,7 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
         <div className="cartao">
           <h3>Andamento, do mais recente para o mais antigo</h3>
           <ol className="linha-do-tempo">
-            {processo.movimentacoes.map((mov, i) => (
+            {visiveis.map((mov, i) => (
               <li key={`${mov.data_hora}-${i}`}>
                 <time>{dataSimples(mov.data_hora)}</time>
                 <strong>{mov.nome}</strong>
@@ -195,6 +225,18 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
               </li>
             ))}
           </ol>
+          {!mostrarTodas && processo.movimentacoes.length > 50 && (
+            <button type="button" className="secundario"
+              onClick={() => setMostrarTodas(true)}>
+              Mostrar todas as {processo.movimentacoes.length} movimentações
+            </button>
+          )}
+        </div>
+      )}
+      {processo && processo.movimentacoes.length === 0 && (
+        <div className="cartao">
+          <p>Encontramos o processo, mas a base nacional ainda não traz
+          movimentações dele.</p>
         </div>
       )}
 
@@ -215,7 +257,7 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
             O portal do tribunal pediu uma verificação anti-robô, então não
             conseguimos ler direto de lá. Você pode consultar manualmente:{" "}
             <a href={tjba.url_consulta} target="_blank" rel="noreferrer">
-              consulta pública do TJBA
+              consulta pública do TJBA (abre em outra aba)
             </a>
             .
           </p>
@@ -225,9 +267,19 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
       <div className="cartao avisos">
         <h3>Importante saber</h3>
         <ul>
-          {resposta.avisos.map((aviso) => (
-            <li key={aviso}>{aviso}</li>
+          {resposta.avisos.map((aviso, i) => (
+            <li key={i}>{aviso}</li>
           ))}
+          {resposta.comparacao?.diferenca_dias !== undefined &&
+            resposta.comparacao.diferenca_dias > 0 && (
+              <li>
+                O site do tribunal está {resposta.comparacao.diferenca_dias}{" "}
+                dia(s) à frente da base nacional neste processo.
+              </li>
+            )}
+          {resposta.consultado_em && (
+            <li>Consulta feita em {dataSimples(resposta.consultado_em)}.</li>
+          )}
         </ul>
         <button type="button" className="secundario" onClick={() => window.print()}>
           Imprimir ou salvar esta consulta

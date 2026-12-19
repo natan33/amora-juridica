@@ -31,7 +31,7 @@ import (
 const (
 	BaseURL    = "https://api-publica.datajud.cnj.jus.br"
 	WikiAcesso = "https://datajud-wiki.cnj.jus.br/api-publica/acesso/"
-	UserAgent  = "odisseu-jud-go/0.1.0 (+https://portal-processos/backend)"
+	UserAgent  = "portal-processos/0.1.0"
 )
 
 // Transporte executa uma requisição HTTP e devolve status e corpo.
@@ -117,7 +117,7 @@ func transporteHTTP(timeout time.Duration) Transporte {
 			return 0, "", err
 		}
 		defer resp.Body.Close()
-		dados, err := io.ReadAll(resp.Body)
+		dados, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		if err != nil {
 			return resp.StatusCode, "", err
 		}
@@ -324,8 +324,18 @@ func (c *Cliente) ConsultarProcesso(ctx context.Context,
 	resultado.Avisos = avisos
 	if c.cacheTTL > 0 {
 		c.mu.Lock()
-		copia := resultado
-		c.cache[chaveCache] = entradaCache{time.Now(), &copia}
+		// Expira e limita o cache: número consultado não fica retido
+		// além do TTL nem o mapa cresce sem teto.
+		agora := time.Now()
+		for chave, entrada := range c.cache {
+			if agora.Sub(entrada.quando) >= c.cacheTTL {
+				delete(c.cache, chave)
+			}
+		}
+		if len(c.cache) < 500 {
+			copia := resultado
+			c.cache[chaveCache] = entradaCache{agora, &copia}
+		}
 		c.mu.Unlock()
 	}
 	return &resultado
