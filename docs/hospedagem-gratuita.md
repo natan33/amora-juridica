@@ -20,7 +20,8 @@ Build: `npm run build` em `web/`, saída `dist`, variável
 | Opção | Grátis | Dorme? | Pegadinha |
 |---|---|---|---|
 | **Oracle Always Free** | VM ARM 2 OCPU/12 GB, 10 TB/mês, sem prazo | Não | Exige cartão p/ verificação; home region fixa (escolher São Paulo); capacidade ARM escassa; VM ociosa pode ser retomada |
-| **Render Free** | 512 MB, 750 h/mês, sem cartão | Sim, após 15 min (acorda em ~15 s–1 min) | Sem região no Brasil (usar Virgínia) |
+| **Railway Free** | US$ 5/mês de uso, sem cartão (desde 04/12/2026); até 1 vCPU/0,5 GB por serviço | Sim, após alguns min sem tráfego (acorda na requisição) | Crédito não acumula; se acabar, para até o próximo ciclo. Dockerfile único serve front+API, sem precisar separar |
+| **Render Free** | 512 MB, 750 h/mês | Sim, após 15 min (acorda em ~15 s–1 min) | Na prática pediu cartão p/ verificação (autorização de US$ 1) no cadastro em 19/12/2026, apesar de a página dizer que não precisa; sem região no Brasil (usar Virgínia) |
 | Fly.io Free | US$ 5/mês de uso com cartão | Autostop | Passou de US$ 5, cobra; SP tem multiplicador |
 | Cloud Run | Cota mensal grátis | Scale-to-zero | Exige billing; estourou, cobra sem teto |
 | Railway | Trial + crédito pequeno | Sim | Sem domínio próprio no free |
@@ -31,9 +32,11 @@ Build: `npm run build` em `web/`, saída `dist`, variável
 1. **Principal:** Cloudflare Pages (front) + Oracle Always Free em
    São Paulo (back, Docker ARM — o Go compila para arm64 sem esforço).
    Único 100% grátis, sem dormir, servidor no Brasil.
-2. **Plano B / lançar já:** Cloudflare Pages + Render Free, mesmo
-   Dockerfile, zero cartão. O preço é a primeira consulta após
-   15 min parado demorar para acordar.
+2. **Plano B / lançar já sem cartão:** Railway Free com o
+   Dockerfile único (front+API juntos, `PORT` já é respeitado).
+   US$ 5/mês de uso sem cartão; dorme parado e acorda na
+   requisição. Render Free fica como alternativa só se aceitar
+   cadastrar cartão para verificação.
 3. Domínio próprio é opcional: subdomínios grátis dos dois lados já
    funcionam; domínio `.com.br`/`.dev` é pago e fica para depois.
 
