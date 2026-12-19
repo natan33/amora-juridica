@@ -1,20 +1,20 @@
-# Publicação — preparado, NÃO executado
+# Publicação — Amora Jurídica
 
-Nada foi publicado: sem push, sem repo, sem deploy, sem post.
-Depende do Natã criar o repo vazio e aprovar.
+Repositório: https://github.com/natan33/amora-juridica (criado pelo Natã em 2026-12-19).
+Deploy e post no LinkedIn ainda NÃO executados; dependem de aprovação.
 
 ## Textos prontos para criar o repositório (copiar separados)
 
 Nome do repositório:
 
 ```
-portal-processos
+amora-juridica
 ```
 
 Descrição:
 
 ```
-Portal gratuito para economizar horas de quem trabalha no jurídico: andamento e publicação inteira do processo pelo número CNJ, ficha completa e conferência da planilha do escritório em lote — Go, React + TypeScript e RPA Python, só com dados públicos (DataJud/CNJ, DJEN e TJBA/PJe).
+Plataforma jurídica gratuita para economizar horas de quem trabalha no jurídico, usando todas as formas gratuitas possíveis: andamento e publicação inteira do processo, ficha completa, conferência da planilha do escritório em lote e integração com as ferramentas Odisseu — só com dados públicos.
 ```
 
 Criar **público e vazio** (sem README, sem .gitignore, sem licença),
@@ -24,7 +24,7 @@ para subir os commits locais preservando o histórico.
 
 Quem trabalha no jurídico perde horas conferindo processo um por
 um: entra no tribunal, lê a publicação inteira, compara com a
-planilha do escritório. Montei um portal gratuito pra encurtar esse
+planilha do escritório. Montei a Amora Jurídica, uma plataforma gratuita pra encurtar esse
 caminho: digita o número e vê andamento em linguagem simples, ficha
 completa (vara, comarca, partes, advogados) e a publicação inteira
 do diário oficial. E dá pra importar a planilha do escritório —
@@ -42,7 +42,7 @@ repositório está aqui: [link]
 
 ## Checklist de publicação (quando aprovar)
 
-1. Natã cria o repo vazio e libera o acesso.
+1. [x] Natã criou o repo vazio `amora-juridica` e liberou o acesso.
 2. Push dos commits locais + conferir CI verde no GitHub.
 3. Front no Cloudflare Pages (`web/`, `npm run build`, saída `dist`,
    `VITE_API_URL` da API).
