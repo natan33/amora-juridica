@@ -16,6 +16,7 @@ const resposta: RespostaProcesso = {
   processo: {
     tribunal: "TJBA", grau: "G1", classe: "Procedimento Comum",
     assuntos: ["Indenização"], orgao_julgador: "2ª Vara Cível de Salvador",
+    comarca: "Salvador/BA", comarca_origem: "base nacional CNJ",
     total_movimentacoes: 3,
     ultima_movimentacao: { nome: "Conclusão", data_hora: "2026-12-01T10:00:00-03:00" },
     movimentacoes: [],
@@ -73,6 +74,12 @@ describe("ficha completa", () => {
     expect(por["CPF/CNPJ"].valor).toBe("12.***.***/****-90");
     const semPlanilha = montarFicha(resposta);
     expect(semPlanilha.find((c) => c.rotulo === "Pasta")?.valor).toBe(NAO_INFORMADO);
+    // Comarca vem da fonte pública sem planilha; com planilha, ela manda.
+    const comarcaSem = semPlanilha.find((c) => c.rotulo === "Comarca");
+    expect(comarcaSem?.valor).toBe("Salvador/BA");
+    expect(comarcaSem?.origem).toBe("base nacional CNJ");
+    expect(por["Comarca"].valor).toBe("Salvador");
+    expect(por["Comarca"].origem).toBe("planilha do escritório");
   });
 
   it("marca divergência de vara planilha × fonte", () => {

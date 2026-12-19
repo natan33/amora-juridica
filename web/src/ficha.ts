@@ -76,7 +76,10 @@ export function montarFicha(
     campo("Vara/Turma (órgão julgador)",
       p?.orgao_julgador ?? linha?.vara ?? "",
       p?.orgao_julgador ? "DataJud/CNJ" : "planilha do escritório"),
-    daPlanilha("Comarca", linha?.comarca),
+    campo("Comarca",
+      linha?.comarca || p?.comarca || "",
+      linha?.comarca ? "planilha do escritório"
+        : (p?.comarca_origem ?? "base nacional CNJ")),
     campo("Classe", p?.classe ?? "", "DataJud/CNJ"),
     campo("Assunto", p?.assuntos?.join(", ") ?? "", "DataJud/CNJ"),
     daPlanilha("Qualificação", linha?.qualificacao),
@@ -111,7 +114,10 @@ export function divergencias(
   if (linha.vara && orgao && !confere(linha.vara, orgao)) {
     saida.push(`Vara: planilha "${linha.vara}" ≠ fonte pública "${orgao}"`);
   }
-  if (linha.comarca && orgao && !confere(linha.comarca, orgao)) {
+  const comarcaFonte = r.processo?.comarca ?? "";
+  if (linha.comarca && comarcaFonte && !confere(linha.comarca, comarcaFonte)) {
+    saida.push(`Comarca: planilha "${linha.comarca}" ≠ fonte pública "${comarcaFonte}"`);
+  } else if (linha.comarca && !comarcaFonte && orgao && !confere(linha.comarca, orgao)) {
     saida.push(`Comarca "${linha.comarca}" não aparece no órgão da fonte ("${orgao}")`);
   }
   const partes = partesDaPublicacao(r).join(" ");

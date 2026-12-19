@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"portal-processos/backend/internal/cnj"
+	"portal-processos/backend/internal/comarca"
 	"portal-processos/backend/internal/cruzamento"
 	"portal-processos/backend/internal/datajud"
 	"portal-processos/backend/internal/djen"
@@ -291,6 +292,8 @@ type ProcessoSimples struct {
 	Classe                string                `json:"classe,omitempty"`
 	Assuntos              []string              `json:"assuntos,omitempty"`
 	OrgaoJulgador         string                `json:"orgao_julgador,omitempty"`
+	Comarca               string                `json:"comarca,omitempty"`
+	ComarcaOrigem         string                `json:"comarca_origem,omitempty"`
 	CodigoMunicipioIBGE   string                `json:"codigo_municipio_ibge,omitempty"`
 	Sistema               string                `json:"sistema,omitempty"`
 	Formato               string                `json:"formato,omitempty"`
@@ -431,6 +434,10 @@ func simplificar(p datajud.Processo) *ProcessoSimples {
 	if orgao, ok := p.OrgaoJulgador.(map[string]any); ok {
 		s.CodigoMunicipioIBGE = textoDe(orgao["codigoMunicipioIBGE"])
 	}
+	// Comarca a partir do município do órgão julgador (código IBGE
+	// ou nome do órgão validado na tabela do IBGE), sem inventar.
+	s.Comarca, s.ComarcaOrigem = comarca.Resolver(
+		s.CodigoMunicipioIBGE, s.OrgaoJulgador)
 	for _, a := range p.Assuntos {
 		if nome := redigir(textoDe(a)); nome != "" {
 			s.Assuntos = append(s.Assuntos, nome)

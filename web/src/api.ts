@@ -19,6 +19,8 @@ export interface Processo {
   classe?: string;
   assuntos?: string[];
   orgao_julgador?: string;
+  comarca?: string;
+  comarca_origem?: string;
   codigo_municipio_ibge?: string;
   sistema?: string;
   formato?: string;

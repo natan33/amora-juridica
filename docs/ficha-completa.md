@@ -13,7 +13,8 @@ só das divergências.
 | Campo | Origem |
 |---|---|
 | Número do processo | consulta / planilha |
-| Pasta, ID do cliente, cliente, comarca, qualificação, responsável, advogado contrário | só planilha do escritório (fonte pública não tem) |
+| Pasta, ID do cliente, cliente, qualificação, responsável, advogado contrário | só planilha do escritório (fonte pública não tem) |
+| Comarca | planilha do escritório (precedência) ou base nacional CNJ: município do órgão julgador resolvido pelo código IBGE de 7 dígitos ou pelo nome do órgão validado na tabela oficial de municípios do IBGE (embutida no backend) |
 | Tribunal, grau, vara/turma (órgão julgador), classe, assunto, data de ajuizamento, última movimentação | DataJud/CNJ |
 | Partes, advogado(s) com OAB, última publicação, teor completo | publicação pública do DJEN (como no diário) |
 | Última movimentação (Bahia) | consulta pública TJBA/PJe ou RPA assistido |
@@ -52,10 +53,14 @@ leitura** e prazo se confere no diário oficial/advogado.
 
 ## Limitações honestas
 
-- Pasta/ID/cliente/comarca/qualificação/responsável não existem em
+- Pasta/ID/cliente/qualificação/responsável não existem em
   fonte pública: sem planilha, aparecem como não informados.
-- Comarca não vem do DataJud (só órgão julgador e código IBGE do
-  município); divergência de comarca é heurística por texto.
+- Comarca da fonte pública é o município do órgão julgador: o
+  DataJud nem sempre manda o código IBGE de 7 dígitos (ex.: TRF1
+  mandou 5128 para Tefé/AM, órgão "Tefé"), então o nome do órgão
+  é validado na tabela do IBGE e nada é inventado; nome repetido
+  em várias UFs volta sem UF. Sem resolução, continua
+  "não informado na fonte pública".
 - Fila grande demora por desenho (rate limit das fontes públicas):
   100 processos ≈ 11 minutos. Número repetido não reconsulta.
 - DJEN/DataJud ao vivo ainda precisam de confirmação em rede
