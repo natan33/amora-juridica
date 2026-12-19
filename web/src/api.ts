@@ -19,6 +19,9 @@ export interface Processo {
   classe?: string;
   assuntos?: string[];
   orgao_julgador?: string;
+  codigo_municipio_ibge?: string;
+  sistema?: string;
+  formato?: string;
   data_ajuizamento?: string;
   ultima_atualizacao_base?: string;
   total_movimentacoes: number;
@@ -36,13 +39,21 @@ export interface FontePortal {
   erro?: string;
 }
 
+export interface Destinatario {
+  nome?: string;
+  polo?: string;
+  advogados?: string[];
+}
+
 export interface Publicacao {
   data?: string;
   tribunal?: string;
   orgao?: string;
   tipo?: string;
   trecho?: string;
+  texto?: string; // teor completo, redigido só em documento/e-mail/telefone
   link?: string;
+  destinatarios?: Destinatario[];
 }
 
 export interface RespostaProcesso {

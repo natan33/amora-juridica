@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { consultarProcesso, type RespostaProcesso } from "./api";
 import { completo, mascarar, soDigitos } from "./mascara";
+import Escritorio from "./Escritorio";
+import { montarFicha } from "./ficha";
 
 // Tradução simples dos andamentos mais comuns. É explicação geral,
 // não interpretação do caso da pessoa.
@@ -137,6 +139,8 @@ export default function App() {
         {estado.tipo === "resultado" && <Resultado resposta={estado.resposta} />}
       </div>
 
+      <Escritorio />
+
       <footer>
         <p>
           Consulta pública e gratuita, com dados da base nacional do CNJ
@@ -218,6 +222,22 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
               {dataSimples(processo.ultima_movimentacao.data_hora)}
             </p>
           )}
+        </div>
+      )}
+
+      {explicacao.valido && (
+        <div className="cartao">
+          <h3>Ficha completa do processo</h3>
+          <p>Tudo que a fonte pública informa, com a origem de cada campo.
+          Campo sem fonte aparece como "não informado" — não inventamos dado.</p>
+          <dl>
+            {montarFicha(resposta).map((campo) => (
+              <div key={campo.rotulo} className="campo-ficha">
+                <dt>{campo.rotulo}</dt>
+                <dd>{campo.valor} <span className="origem">({campo.origem})</span></dd>
+              </div>
+            ))}
+          </dl>
         </div>
       )}
 
@@ -325,7 +345,24 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
                     <strong>
                       {[pub.tipo, pub.tribunal, pub.orgao].filter(Boolean).join(" · ") || "Publicação"}
                     </strong>
-                    {pub.trecho && <span>{pub.trecho}</span>}
+                    {pub.destinatarios?.length ? (
+                      <span>
+                        Partes/advogados na publicação:{" "}
+                        {pub.destinatarios.map((d) =>
+                          [d.nome, ...(d.advogados ?? [])].filter(Boolean).join(" · "),
+                        ).join(" | ")}
+                      </span>
+                    ) : null}
+                    {pub.texto ? (
+                      <details>
+                        <summary>Ler a publicação inteira</summary>
+                        <p className="teor">{pub.texto}</p>
+                        <button type="button" className="secundario"
+                          onClick={() => void navigator.clipboard?.writeText(pub.texto ?? "")}>
+                          Copiar publicação
+                        </button>
+                      </details>
+                    ) : pub.trecho && <span>{pub.trecho}</span>}
                     {pub.link && (
                       <span>
                         <a href={pub.link} target="_blank" rel="noreferrer">
