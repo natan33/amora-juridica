@@ -25,6 +25,7 @@ import (
 	"portal-processos/backend/internal/cnj"
 	"portal-processos/backend/internal/cruzamento"
 	"portal-processos/backend/internal/datajud"
+	"portal-processos/backend/internal/rpa"
 	"portal-processos/backend/internal/tjba"
 )
 
@@ -32,8 +33,9 @@ import (
 type Servidor struct {
 	DataJud   *datajud.Cliente
 	TJBA      *tjba.Cliente
-	Origens   []string // CORS permitidos (front separado)
-	StaticDir string   // build do front; "" = só API
+	RPA       *rpa.Cliente // opcional (RPA_URL); nil = desligado
+	Origens   []string     // CORS permitidos (front separado)
+	StaticDir string       // build do front; "" = só API
 	// LimitePorMinuto por IP nas rotas /api (0 = padrão 30).
 	LimitePorMinuto int
 	// ConfiarProxy: usar X-Forwarded-For para o IP (só atrás de proxy próprio).
@@ -67,6 +69,7 @@ func Novo() *Servidor {
 	return &Servidor{
 		DataJud:      datajud.Novo(datajud.Opcoes{Timeout: 12 * time.Second, CacheTTL: time.Hour}),
 		TJBA:         tjba.Novo(tjba.Opcoes{Timeout: 10 * time.Second}),
+		RPA:          rpa.Novo(),
 		Origens:      origens,
 		StaticDir:    static,
 		ConfiarProxy: os.Getenv("TRUST_PROXY") == "1",
@@ -285,6 +288,7 @@ type RespostaProcesso struct {
 	Encontrado   bool                   `json:"encontrado"`
 	Processo     *ProcessoSimples       `json:"processo,omitempty"`
 	TJBA         *TJBAExposto           `json:"tjba,omitempty"`
+	RPA          *TJBAExposto           `json:"rpa,omitempty"`
 	Comparacao   *cruzamento.Comparacao `json:"comparacao,omitempty"`
 	Fontes       map[string]string      `json:"fontes"`
 	Avisos       []string               `json:"avisos"`
@@ -408,7 +412,11 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancelar := context.WithTimeout(r.Context(), 15*time.Second)
+	limite := 15 * time.Second
+	if s.RPA != nil {
+		limite = 25 * time.Second // navegador do RPA demora mais
+	}
+	ctx, cancelar := context.WithTimeout(r.Context(), limite)
 	defer cancelar()
 
 	type resultadoDJ struct{ c *datajud.Consulta }
@@ -434,6 +442,19 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 			canalTJ <- resultadoTJ{s.TJBA.Consultar(ctx, numeroTexto)}
 		}()
 	}
+	type resultadoRPA struct{ r *rpa.Resultado }
+	canalRPA := make(chan resultadoRPA, 1)
+	usarRPA := ehBahia && s.RPA != nil
+	if usarRPA {
+		go func() {
+			defer func() {
+				if recover() != nil {
+					canalRPA <- resultadoRPA{&rpa.Resultado{Status: "erro"}}
+				}
+			}()
+			canalRPA <- resultadoRPA{s.RPA.Consultar(ctx, numeroTexto, "tjba-pje")}
+		}()
+	}
 	consulta := (<-canalDJ).c
 	var portal *tjba.Resultado
 	if ehBahia {
@@ -456,6 +477,30 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		resp.Comparacao = &comp
 	} else {
 		resp.Fontes["tjba"] = "fora_de_escopo"
+	}
+
+	if usarRPA {
+		resultadoRPA := (<-canalRPA).r
+		exposto := &TJBAExposto{OK: resultadoRPA.OK,
+			Status:             resultadoRPA.Status,
+			URLConsulta:        resultadoRPA.URLConsulta,
+			TotalMovimentacoes: resultadoRPA.TotalMovimentacoes}
+		for _, m := range resultadoRPA.Movimentacoes {
+			exposto.Movimentacoes = append(exposto.Movimentacoes,
+				MovimentacaoSimples{DataHora: m.DataHora, Nome: m.Nome})
+		}
+		if resultadoRPA.UltimaMovimentacao != nil {
+			exposto.UltimaMovimentacao = &MovimentacaoSimples{
+				DataHora: resultadoRPA.UltimaMovimentacao.DataHora,
+				Nome:     resultadoRPA.UltimaMovimentacao.Nome}
+		}
+		resp.RPA = exposto
+		resp.Fontes["rpa"] = resultadoRPA.Status
+		if resultadoRPA.OK {
+			resp.Encontrado = true
+		}
+	} else if s.RPA == nil {
+		resp.Fontes["rpa"] = "desligado"
 	}
 
 	// Só aceita hit do número exato e sem sigilo.
