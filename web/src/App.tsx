@@ -153,7 +153,7 @@ export default function App() {
 }
 
 function Resultado({ resposta }: { resposta: RespostaProcesso }) {
-  const { explicacao, processo, tjba } = resposta;
+  const { explicacao, processo, tjba, rpa } = resposta;
   const [mostrarTodas, setMostrarTodas] = useState(false);
   const visiveis = processo
     ? (mostrarTodas ? processo.movimentacoes : processo.movimentacoes.slice(0, 50))
@@ -179,14 +179,20 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
         {explicacao.valido && resposta.fontes.datajud === "nao_encontrado" && !resposta.encontrado && (
           <p className="alerta">
             Não encontramos o andamento desse processo na base nacional agora.
-            Isso não quer dizer que ele não existe: pode estar em sigilo, ainda
-            não ter sido enviado pelo tribunal ou a base estar atrasada.
+            Isso não quer dizer que ele não existe: pode estar em sigilo
+            (processo sigiloso não aparece em consulta pública), ainda não ter
+            sido enviado pelo tribunal ou a base estar atrasada. Para
+            confirmar, consulte no site oficial do tribunal indicado acima
+            ou fale com o advogado do caso.
           </p>
         )}
         {explicacao.valido && resposta.fontes.datajud === "sem_consulta_publica" && (
           <p className="alerta">
-            Esse tribunal não tem consulta pública na base nacional.
-            Consulte direto no site do tribunal.
+            O tribunal deste número não está na base nacional de consulta
+            pública, então não conseguimos buscar o andamento por aqui. Isso
+            não quer dizer que o processo não existe: consulte direto no
+            site oficial do tribunal indicado acima, na área de consulta
+            processual pública.
           </p>
         )}
       </div>
@@ -258,6 +264,41 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
             conseguimos ler direto de lá. Você pode consultar manualmente:{" "}
             <a href={tjba.url_consulta} target="_blank" rel="noreferrer">
               consulta pública do TJBA (abre em outra aba)
+            </a>
+            .
+          </p>
+        </div>
+      )}
+
+      {explicacao.valido && resposta.fontes.tjba === "fora_de_escopo" && (
+        <div className="cartao">
+          <h3>Consulta direta no portal do tribunal</h3>
+          <p>
+            Este processo não é da Bahia, então a consulta direta no portal
+            do TJBA não se aplica a ele. A base nacional (DataJud/CNJ) cobre
+            tribunais de todo o Brasil e foi ela que consultamos aqui.
+          </p>
+        </div>
+      )}
+      {rpa && rpa.status === "ok" && rpa.movimentacoes?.length ? (
+        <div className="cartao">
+          <h3>Direto do portal do tribunal (via robô de consulta)</h3>
+          <p>
+            Última movimentação no portal:{" "}
+            <strong>{rpa.ultima_movimentacao?.nome}</strong> —{" "}
+            {dataSimples(rpa.ultima_movimentacao?.data_hora)}
+          </p>
+        </div>
+      ) : null}
+      {rpa && rpa.status === "bloqueado_captcha" && (
+        <div className="cartao">
+          <h3>Portal do tribunal</h3>
+          <p>
+            O portal pediu uma verificação anti-robô, então nosso robô de
+            consulta parou — ele não tenta passar por captcha. Você pode
+            consultar manualmente:{" "}
+            <a href={rpa.url_consulta} target="_blank" rel="noreferrer">
+              consulta pública oficial (abre em outra aba)
             </a>
             .
           </p>

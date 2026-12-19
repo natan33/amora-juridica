@@ -168,3 +168,48 @@ func TestProcessoDeOutroNumeroNaoExibe(t *testing.T) {
 		t.Errorf("hit de outro número não pode ser exibido: %v", corpo)
 	}
 }
+
+func avisosTexto(corpo map[string]any) string {
+	var out []string
+	for _, a := range corpo["avisos"].([]any) {
+		out = append(out, a.(string))
+	}
+	return strings.Join(out, " ")
+}
+
+func TestMensagemForaDaBahiaExplicaBaseNacional(t *testing.T) {
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, respostaDataJud, nil
+	})
+	_, corpo := chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	avisos := avisosTexto(corpo)
+	if !strings.Contains(avisos, "não é da Bahia") ||
+		!strings.Contains(avisos, "todo o Brasil") {
+		t.Errorf("mensagem de fora de cobertura ausente: %s", avisos)
+	}
+}
+
+func TestMensagemNaoEncontradoExplicaSigiloEOndeConsultar(t *testing.T) {
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, `{"hits":{"total":{"value":0},"hits":[]}}`, nil
+	})
+	_, corpo := chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	avisos := avisosTexto(corpo)
+	for _, trecho := range []string{"não quer dizer que ele não existe",
+		"sigilo", "site oficial do tribunal"} {
+		if !strings.Contains(avisos, trecho) {
+			t.Errorf("aviso deveria conter %q: %s", trecho, avisos)
+		}
+	}
+}
+
+func TestMensagemDigitoErradoNaoConsulta(t *testing.T) {
+	s := servidorTeste(nil)
+	_, corpo := chamar(t, s, "/api/processo?numero=0000832-36.2018.4.01.3202")
+	avisos := avisosTexto(corpo)
+	if !strings.Contains(avisos, "Não consultamos nenhuma base") {
+		t.Errorf("aviso de dígito errado incompleto: %s", avisos)
+	}
+}

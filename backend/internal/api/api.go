@@ -409,7 +409,10 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 	if !explicacao.Valido {
 		resp.Fontes["datajud"] = "nao_consultado"
 		resp.Avisos = append(resp.Avisos,
-			"O dígito verificador não confere: provavelmente algum número foi digitado errado.")
+			"Esse número não passou na conferência (dígito verificador): "+
+				"provavelmente algum dígito foi copiado ou digitado errado. "+
+				"Não consultamos nenhuma base. Confira o número no documento "+
+				"e tente de novo.")
 		escreverJSON(w, http.StatusOK, resp)
 		return
 	}
@@ -479,6 +482,13 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		resp.Comparacao = &comp
 	} else {
 		resp.Fontes["tjba"] = "fora_de_escopo"
+		// Fora da Bahia não é erro: a base nacional cobre o Brasil todo;
+		// só a consulta direta no portal do TJBA é que não se aplica.
+		resp.Avisos = append(resp.Avisos,
+			"Este processo não é da Bahia, então a consulta direta no "+
+				"portal do TJBA não se aplica a ele. A base nacional "+
+				"(DataJud/CNJ) cobre tribunais de todo o Brasil e foi ela "+
+				"que consultamos aqui.")
 	}
 
 	if usarRPA {
@@ -517,7 +527,11 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 	case explicacao.AliasDataJud == "":
 		resp.Fontes["datajud"] = "sem_consulta_publica"
 		resp.Avisos = append(resp.Avisos,
-			"Esse tribunal não tem consulta pública na base nacional. Consulte direto no site do tribunal.")
+			"O tribunal deste número não está na base nacional de consulta "+
+				"pública (DataJud/CNJ), então não conseguimos buscar o "+
+				"andamento por aqui. Isso não quer dizer que o processo não "+
+				"existe: consulte direto no site oficial do tribunal "+
+				"indicado acima, na área de consulta processual pública.")
 	case consulta.OK && len(exatos) > 0:
 		resp.Encontrado = true
 		resp.Processo = simplificar(exatos[0])
@@ -542,7 +556,13 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 	case consulta.OK:
 		resp.Fontes["datajud"] = "nao_encontrado"
 		resp.Avisos = append(resp.Avisos,
-			"Não encontramos esse processo na base nacional. Isso não prova que ele não existe: pode estar em sigilo, ainda não ter sido enviado pelo tribunal ou a base estar atrasada.")
+			"Não encontramos esse processo na base nacional (DataJud/CNJ). "+
+				"Isso não quer dizer que ele não existe: ele pode estar em "+
+				"sigilo (processo sigiloso não aparece em consulta pública), "+
+				"ainda não ter sido enviado pelo tribunal para a base "+
+				"nacional, ou a base estar atrasada. Para confirmar, consulte "+
+				"no site oficial do tribunal indicado acima ou fale com o "+
+				"advogado do caso.")
 	default:
 		resp.Fontes["datajud"] = "erro"
 		resp.Avisos = append(resp.Avisos,

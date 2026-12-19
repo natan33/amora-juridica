@@ -88,21 +88,29 @@ def consultar(
         return r.finalizar()
     r = _base(portal, numero.formatado)
     if not numero.digito_valido():
-        r.erro = "Dígito verificador (módulo 97) não confere."
+        r.erro = (
+            "Esse número não passou na conferência (dígito verificador): "
+            "provavelmente algum dígito foi copiado ou digitado errado. "
+            "Não consultamos nenhum portal. Confira o número no "
+            "documento e tente de novo."
+        )
         return r.finalizar()
     if portal.escopo and (numero.justica, numero.tribunal) != portal.escopo:
         r.status = STATUS_FORA_DE_ESCOPO
         r.erro = (
-            f"O portal {portal.nome} atende só números "
-            f"J={portal.escopo[0]} TR={portal.escopo[1]}; este é de "
-            "outro tribunal, que tem portal próprio."
+            f"Este processo não é da região atendida pelo portal "
+            f"{portal.nome}, então ele não vai aparecer lá — isso não "
+            "quer dizer que o processo não existe. Cada tribunal tem "
+            "seu portal próprio de consulta pública; a base nacional "
+            "DataJud/CNJ cobre tribunais de todo o Brasil."
         )
         return r.finalizar()
     if not portal.implementado:
         r.status = STATUS_FORA_DE_ESCOPO
         r.erro = (
-            f"O portal {portal.nome} ainda não tem adaptador RPA. "
-            + portal.observacao
+            f"O portal {portal.nome} já foi mapeado, mas ainda não tem "
+            "adaptador automático aqui. Por enquanto, consulte à mão "
+            "no link oficial. " + portal.observacao
         )
         return r.finalizar()
 
@@ -177,10 +185,14 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total, aguardar
             if parsers.nao_encontrado(pagina):
                 r.status = STATUS_NAO_ENCONTRADO
                 r.avisos.append(
-                    "O portal não retornou o processo: pode ser "
-                    "sigiloso, de outro grau/sistema (ex.: Projudi, "
-                    "SAJ) ou número digitado errado. Não prova "
-                    "inexistência."
+                    "Não encontramos esse processo neste portal. Isso "
+                    "não quer dizer que ele não existe: pode estar em "
+                    "sigilo (processo sigiloso não aparece em consulta "
+                    "pública), ser de outro grau ou sistema (ex.: "
+                    "Projudi, SAJ, Juizados) ou o número ter sido "
+                    "digitado errado. Confira o número e, se persistir, "
+                    "consulte no site oficial do tribunal ou na base "
+                    "nacional DataJud/CNJ."
                 )
                 return r
 

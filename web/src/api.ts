@@ -26,19 +26,22 @@ export interface Processo {
   movimentacoes: Movimentacao[];
 }
 
+export interface FontePortal {
+  ok: boolean;
+  status: string;
+  url_consulta: string;
+  total_movimentacoes?: number;
+  ultima_movimentacao?: Movimentacao;
+  movimentacoes?: Movimentacao[];
+  erro?: string;
+}
+
 export interface RespostaProcesso {
   explicacao: Explicacao;
   encontrado: boolean;
   processo?: Processo;
-  tjba?: {
-    ok: boolean;
-    status: string;
-    url_consulta: string;
-    total_movimentacoes?: number;
-    ultima_movimentacao?: Movimentacao;
-    movimentacoes?: Movimentacao[];
-    erro?: string;
-  };
+  tjba?: FontePortal;
+  rpa?: FontePortal;
   fontes: Record<string, string>;
   avisos: string[];
   consultado_em?: string;

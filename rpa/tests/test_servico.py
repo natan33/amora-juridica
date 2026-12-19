@@ -95,7 +95,7 @@ def test_nao_encontrado():
     )
     r = servico.consultar(NUMERO_BA, fabrica_navegador=fabrica(fake))
     assert r.status == "nao_encontrado"
-    assert any("Não prova" in a for a in r.avisos)
+    assert any("não quer dizer que ele não existe" in a for a in r.avisos)
 
 
 def test_fora_de_escopo_sem_navegador():
@@ -169,3 +169,21 @@ def test_modo_assistido_captcha_continua_bloqueia():
         aguardar_humano=lambda motivo: None,  # humano não resolveu
     )
     assert r.status == "bloqueado_captcha"
+
+
+def test_mensagens_simples_fora_de_escopo_e_digito():
+    r = servico.consultar("0000832-35.2018.4.01.3202")
+    assert r.status == "fora_de_escopo"
+    assert "não quer dizer que o processo não existe" in r.erro
+    assert "DataJud" in r.erro
+    r = servico.consultar("1234567-05.2024.8.05.0001")
+    assert "Não consultamos nenhum portal" in r.erro
+
+
+def test_mensagem_nao_encontrado_explica_sigilo():
+    fake = NavegadorFake(
+        ["<html><body>form</body></html>", fixture("nao_encontrado.html")]
+    )
+    r = servico.consultar(NUMERO_BA, fabrica_navegador=fabrica(fake))
+    texto = " ".join(r.avisos)
+    assert "sigilo" in texto and "DataJud" in texto
