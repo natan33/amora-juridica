@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "portal-rpa"
+version = "0.1.0"
+description = "RPA de consulta pública de processos (SeleniumBase, sem login, sem burlar captcha)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Versão fixada: SeleniumBase lança com muita frequência; atualizar
+# de propósito, rodando os testes, nunca no automático.
+dependencies = ["seleniumbase==4.60.4"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+portal-rpa = "portal_rpa.cli:main"
+
+[tool.setuptools]
+packages = ["portal_rpa"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: sobe navegador de verdade (fora do run padrão)"]
+addopts = "-m 'not e2e'"
