@@ -104,6 +104,75 @@ def _eproc_ba() -> Portal:
     )
 
 
+def _mapeado(id_, nome, fonte, url, escopo, observacao) -> Portal:
+    """Portal pesquisado e mapeado, ainda sem adaptador: a consulta
+    devolve mensagem clara + link oficial, nunca tenta login/captcha."""
+    return Portal(
+        id=id_, nome=nome, fonte=fonte, url_consulta=url,
+        escopo=escopo, implementado=False, observacao=observacao,
+    )
+
+
 def registro() -> dict[str, Portal]:
-    portais = [_tjba_pje(), _projudi_ba(), _eproc_ba()]
+    portais = [
+        _tjba_pje(),
+        _projudi_ba(),
+        _eproc_ba(),
+        # Fontes diretas oficiais sem login/captcha (API/webservice):
+        # adaptador programático é o próximo passo, ver mapa.
+        _mapeado(
+            "tjse-api", "TJSE — API de dados abertos",
+            "TJSE (API pública de dados abertos)",
+            "https://www.tjse.jus.br/portal/transparencia/dados-abertos",
+            ("8", "25"),
+            "API REST pública sem autenticação, limite oficial de "
+            "10 chamadas/min/IP. Adaptador direto planejado; por "
+            "enquanto a base nacional DataJud cobre Sergipe.",
+        ),
+        _mapeado(
+            "tjam-webservice", "TJAM — webservice de dados abertos",
+            "TJAM (webservice público)",
+            "https://www.tjam.jus.br/index.php/dados-abertos",
+            ("8", "04"),
+            "Webservice público sem autenticação nem habilitação "
+            "prévia (Projudi/SAJ). Adaptador direto planejado; por "
+            "enquanto a base nacional DataJud cobre o Amazonas.",
+        ),
+        _mapeado(
+            "tjgo-projudi", "TJGO — Projudi serviços públicos",
+            "TJGO/Projudi (webservice público)",
+            "https://projudi.tjgo.jus.br",
+            ("8", "09"),
+            "Webservice público; o tribunal recomenda acesso "
+            "automatizado fora do expediente (19h–7h). Adaptador "
+            "direto planejado respeitando esse horário.",
+        ),
+        # Portais web sem login, mas com captcha: só modo assistido
+        # quando houver adaptador; hoje, link manual + DataJud.
+        _mapeado(
+            "projudi-pr", "TJPR — Projudi consulta pública",
+            "TJPR/Projudi (consulta pública)",
+            "https://projudi.tjpr.jus.br/projudi_consulta/",
+            ("8", "16"),
+            "Sem login, com reCAPTCHA: adaptador futuro no modo "
+            "assistido (humano resolve a verificação).",
+        ),
+        _mapeado(
+            "esaj-tjsp", "TJSP — e-SAJ consulta pública (1º grau)",
+            "TJSP/e-SAJ (consulta pública)",
+            "https://esaj.tjsp.jus.br/cpopg",
+            ("8", "26"),
+            "Sem login para andamento, captcha relatado a cada "
+            "consulta: adaptador futuro no modo assistido.",
+        ),
+        _mapeado(
+            "eproc-tjsc", "TJSC — eproc consulta pública (1º grau)",
+            "TJSC/eproc (consulta pública)",
+            "https://eprocwebcon.tjsc.jus.br/consulta1g/"
+            "externo_controlador.php?acao=processo_consulta_publica",
+            ("8", "24"),
+            "Sem login, com verificação Cloudflare/Turnstile: "
+            "adaptador eproc parametrizado futuro, modo assistido.",
+        ),
+    ]
     return {p.id: p for p in portais}

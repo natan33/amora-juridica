@@ -187,3 +187,19 @@ def test_mensagem_nao_encontrado_explica_sigilo():
     r = servico.consultar(NUMERO_BA, fabrica_navegador=fabrica(fake))
     texto = " ".join(r.avisos)
     assert "sigilo" in texto and "DataJud" in texto
+
+
+def test_portais_mapeados_alem_da_bahia():
+    from portal_rpa.portais import registro
+
+    reg = registro()
+    for pid in ("tjse-api", "tjam-webservice", "tjgo-projudi",
+                "projudi-pr", "esaj-tjsp", "eproc-tjsc"):
+        assert pid in reg and not reg[pid].implementado
+    # Número de SP no portal de SP: mapeado, mensagem clara + link.
+    r = servico.consultar("0000001-74.2026.8.26.0001", portal_id="esaj-tjsp")
+    assert r.status == "fora_de_escopo"
+    assert "link oficial" in r.erro and r.url_consulta.startswith("https://")
+    # Número da Bahia no portal de SP: fora da região, explica.
+    r = servico.consultar(NUMERO_BA, portal_id="esaj-tjsp")
+    assert "não é da região" in r.erro
