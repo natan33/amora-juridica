@@ -16,6 +16,12 @@ A pessoa digita o número do processo (20 dígitos), toca em
    (ex.: "Conclusão" = foi para o juiz decidir).
 4. Para processos da Bahia, também tenta ler direto da consulta
    pública do TJBA/PJe e cruza as duas fontes.
+5. Opcional: um agente RPA em Python (SeleniumBase) abre o portal
+   público do tribunal num navegador, pesquisa o número e traz as
+   movimentações — o trabalho repetitivo de entrar de portal em
+   portal, feito em segundos. Sem login e sem burlar captcha:
+   se o portal pedir verificação, ele para e indica a consulta
+   manual. Detalhes em [`rpa/README.md`](rpa/README.md).
 
 Se a base nacional estiver fora do ar ou lenta, o portal explica o
 número mesmo assim e avisa com clareza — nunca mostra tela em branco
@@ -53,7 +59,8 @@ cd web && npm install && npm run dev
 | `GET /api/processo?numero=...` | Explicação + DataJud (+ TJBA se Bahia) |
 
 Variáveis: veja `.env.example` (`DATAJUD_API_KEY` opcional,
-`ALLOWED_ORIGINS` para front em outro domínio, `PORT`, `STATIC_DIR`).
+`ALLOWED_ORIGINS` para front em outro domínio, `PORT`, `STATIC_DIR`,
+`RPA_URL` para ligar o agente RPA).
 Front separado: build com `VITE_API_URL=https://sua-api`.
 
 ## Testes
@@ -61,6 +68,7 @@ Front separado: build com `VITE_API_URL=https://sua-api`.
 ```bash
 cd backend && go vet ./... && go test ./...
 cd web && npm test && npm run build
+cd rpa && python -m pytest
 ```
 
 Só números públicos de exemplo/fictícios nos testes. Nenhum dado real
@@ -77,6 +85,9 @@ backend/   Go, só biblioteca padrão
   internal/tjba/       consulta pública TJBA/PJe (sem login)
   internal/cruzamento/ comparação DataJud x portal do tribunal
 web/       React + TypeScript + Vite
+rpa/       Python + SeleniumBase: consulta pública em navegador
+           (opcional; o Go chama via RPA_URL e degrada sem ele)
+docs/      decisões, mapa de portais, ferramentas p/ economizar horas
 ```
 
 Os pacotes `cnj`, `datajud`, `tjba` e `cruzamento` foram

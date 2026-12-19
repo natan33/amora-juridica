@@ -12,9 +12,20 @@ services:
       DATAJUD_API_KEY: "${DATAJUD_API_KEY:-}"
       # Front em outro domínio (ex.: Cloudflare Pages):
       # ALLOWED_ORIGINS: "https://seu-front.pages.dev"
+      # RPA opcional (suba com: docker compose --profile rpa up):
+      # RPA_URL: "http://rpa:8090"
     restart: unless-stopped
     read_only: true
     tmpfs:
       - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # RPA Python/SeleniumBase de consulta pública (opcional).
+  # Sem ele o portal funciona só com DataJud + TJBA HTTP.
+  rpa:
+    build: ./rpa
+    profiles: ["rpa"]
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true

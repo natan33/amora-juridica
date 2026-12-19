@@ -38,3 +38,26 @@ exemplo do formato; contador de dígitos; botão principal grande e
 único; erro em linguagem simples dizendo como corrigir; resultado
 com última movimentação em destaque; fonte e atraso declarados;
 imprimir/salvar; funciona no celular com uma mão.
+
+
+## RPA SeleniumBase (19/12/2026, pedido do Natã)
+
+- **Por quê:** economizar horas de advogado/equipe jurídica. Hoje
+  conferir andamento é entrar em cada portal, digitar o número,
+  esperar, ler. O RPA faz esse caminho repetitivo em segundos e
+  devolve só as movimentações, na mesma tela da consulta. Não
+  inventamos métrica de horas: o ganho real se mede usando.
+- **SeleniumBase em modo regular** (`SB(headless=True)`), versão
+  fixada. UC Mode/CDP Mode/`solve_captcha` ficam fora: são para
+  evadir detecção anti-bot, e a regra do projeto é parar no
+  captcha e devolver o link manual.
+- **Serviço separado e opcional:** Python ao lado do Go, chamado
+  via `RPA_URL` com timeout; sem ele (ou se ele cair), o portal
+  segue com DataJud + TJBA HTTP. Uma consulta por vez por portal.
+- **Parsing puro, navegador na borda:** captcha/movimentações são
+  funções sobre HTML, testadas com fixtures e navegador fake.
+  Portal novo entra um a um, só com consulta pública oficial
+  mapeada em `docs/mapa-portais-juridicos.md`.
+- **Documentos:** só se forem públicos e sem login. Nos portais
+  mapeados até aqui isso não existe de forma pública, então o RPA
+  não baixa documento nenhum.
