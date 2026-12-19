@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -28,7 +27,9 @@ func TestEnvelopeItemsFiltraNumeroExato(t *testing.T) {
 		 "nomeOrgao":"1ª Vara Cível","tipoComunicacao":"Intimação",
 		 "numero_processo":"1234567-04.2024.8.05.0001",
 		 "texto":"Fica intimado...","link":"https://comunicaapi.pje.jus.br/x",
-		 "destinatarios":[{"nome":"NAO DEVE SAIR"}]},
+		 "destinatarios":[{"nome":"Empresa Ficticia LTDA","polo":"PASSIVO",
+		   "advogados":[{"nome":"Advogada Ficticia","numero_oab":"12345","uf_oab":"BA"}]}],
+		 "destinatarioadvogados":[{"advogado":{"nome":"Advogado Solto","numero_oab":"999","uf_oab":"BA"}}]},
 		{"data_disponibilizacao":"2026-12-11","siglaTribunal":"TJBA",
 		 "numero_processo":"9999999-99.2024.8.05.0001","texto":"outro"}
 	]}`, 200)
@@ -38,8 +39,11 @@ func TestEnvelopeItemsFiltraNumeroExato(t *testing.T) {
 	if r.Status != "ok" || len(r.Publicacoes) != 1 {
 		t.Fatalf("esperava 1 publicação ok, veio %+v", r)
 	}
-	if strings.Contains(r.Publicacoes[0].Texto, "NAO DEVE") {
-		t.Fatal("destinatário vazou")
+	pub := r.Publicacoes[0]
+	if len(pub.Destinatarios) != 2 || pub.Destinatarios[0].Nome != "Empresa Ficticia LTDA" ||
+		pub.Destinatarios[0].Advogados[0].OAB != "12345/BA" ||
+		pub.Destinatarios[1].Advogados[0].Nome != "Advogado Solto" {
+		t.Fatalf("destinatários/partes/OAB não lidos: %+v", pub.Destinatarios)
 	}
 }
 

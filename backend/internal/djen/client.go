@@ -6,8 +6,10 @@
 //   - Só leitura de dado público; nunca confirma leitura/intimação
 //     (isso tem efeito jurídico e exige login do destinatário).
 //   - Parser tolerante: o schema oficial pode variar de nome de
-//     campo; aceitamos as variantes conhecidas e ignoramos o resto
-//     (destinatários/partes/OAB não são nem lidos aqui).
+//     campo; aceitamos as variantes conhecidas. Destinatários
+//     (partes/advogados/OAB) vêm da publicação pública e são
+//     exibidos como no diário; documento/e-mail/telefone são
+//     redigidos na camada de API.
 //   - Cache em memória, timeout curto e teto de itens: a fonte é
 //     pública e compartilhada, uso abusivo gera bloqueio.
 package djen
@@ -33,15 +35,29 @@ const (
 	maxCorpo      = 2 << 20 // 2 MiB: resposta maior é anomalia
 )
 
-// Publicacao é o mínimo útil da comunicação, sem destinatários.
+// Advogado destinatário da publicação pública (nome + OAB).
+type Advogado struct {
+	Nome string `json:"nome,omitempty"`
+	OAB  string `json:"oab,omitempty"`
+}
+
+// Destinatario é parte/advogado como consta da publicação pública.
+type Destinatario struct {
+	Nome      string     `json:"nome,omitempty"`
+	Polo      string     `json:"polo,omitempty"`
+	Advogados []Advogado `json:"advogados,omitempty"`
+}
+
+// Publicacao é a comunicação pública: teor completo e destinatários.
 type Publicacao struct {
-	DataDisponibilizacao string `json:"data_disponibilizacao,omitempty"`
-	Tribunal             string `json:"tribunal,omitempty"`
-	Orgao                string `json:"orgao,omitempty"`
-	Tipo                 string `json:"tipo,omitempty"`
-	NumeroProcesso       string `json:"numero_processo,omitempty"`
-	Texto                string `json:"texto,omitempty"`
-	Link                 string `json:"link,omitempty"`
+	DataDisponibilizacao string         `json:"data_disponibilizacao,omitempty"`
+	Tribunal             string         `json:"tribunal,omitempty"`
+	Orgao                string         `json:"orgao,omitempty"`
+	Tipo                 string         `json:"tipo,omitempty"`
+	NumeroProcesso       string         `json:"numero_processo,omitempty"`
+	Texto                string         `json:"texto,omitempty"`
+	Link                 string         `json:"link,omitempty"`
+	Destinatarios        []Destinatario `json:"destinatarios,omitempty"`
 }
 
 // Resultado da consulta. Status: ok | nao_encontrado | erro | desligado.
@@ -244,7 +260,70 @@ func converter(item map[string]any) Publicacao {
 			"tipoDocumento", "tipo_documento"),
 		NumeroProcesso: campo(item, "numero_processo", "numeroProcesso",
 			"numeroprocessocommascara", "numeroProcessoComMascara"),
-		Texto: campo(item, "texto", "teor", "conteudo"),
-		Link:  campo(item, "link", "url", "linkCertidao"),
+		Texto:         campo(item, "texto", "teor", "conteudo"),
+		Link:          campo(item, "link", "url", "linkCertidao"),
+		Destinatarios: destinatarios(item),
 	}
+}
+
+func listaDe(item map[string]any, nomes ...string) []map[string]any {
+	for _, nome := range nomes {
+		if lista, ok := item[nome].([]any); ok {
+			saida := []map[string]any{}
+			for _, v := range lista {
+				if m, ok := v.(map[string]any); ok {
+					saida = append(saida, m)
+				}
+			}
+			return saida
+		}
+	}
+	return nil
+}
+
+func advogadoDe(m map[string]any) Advogado {
+	// Variantes: {advogado:{nome,numero_oab,uf_oab}} ou plano.
+	if sub, ok := m["advogado"].(map[string]any); ok {
+		m = sub
+	}
+	oab := campo(m, "numero_oab", "numeroOab", "oab", "inscricao")
+	uf := campo(m, "uf_oab", "ufOab", "uf")
+	if oab != "" && uf != "" {
+		oab = oab + "/" + uf
+	}
+	return Advogado{Nome: campo(m, "nome", "nomeAdvogado"), OAB: oab}
+}
+
+// destinatarios lê partes e advogados das variantes conhecidas do
+// schema (destinatarios/destinatarioadvogados), com teto defensivo.
+func destinatarios(item map[string]any) []Destinatario {
+	const teto = 50
+	saida := []Destinatario{}
+	for _, d := range listaDe(item, "destinatarios", "destinatario") {
+		dest := Destinatario{
+			Nome: campo(d, "nome", "nomeDestinatario"),
+			Polo: campo(d, "polo", "tipo", "qualificacao"),
+		}
+		for _, a := range listaDe(d, "advogados", "destinatarioadvogados") {
+			if adv := advogadoDe(a); adv.Nome != "" || adv.OAB != "" {
+				dest.Advogados = append(dest.Advogados, adv)
+			}
+		}
+		if dest.Nome != "" || len(dest.Advogados) > 0 {
+			saida = append(saida, dest)
+		}
+		if len(saida) >= teto {
+			return saida
+		}
+	}
+	// Advogados soltos no item (sem parte associada no schema).
+	for _, a := range listaDe(item, "destinatarioadvogados", "advogados") {
+		if adv := advogadoDe(a); adv.Nome != "" || adv.OAB != "" {
+			saida = append(saida, Destinatario{Advogados: []Advogado{adv}})
+		}
+		if len(saida) >= teto {
+			break
+		}
+	}
+	return saida
 }

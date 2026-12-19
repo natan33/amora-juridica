@@ -276,7 +276,9 @@ func TestPublicacoesDJENRedigidas(t *testing.T) {
 			"data_disponibilizacao":"2026-12-10","siglaTribunal":"TRF1",
 			"nomeOrgao":"Vara fictícia","tipoComunicacao":"Intimação",
 			"numero_processo":"0000832-35.2018.4.01.3202",
-			"texto":"Intime-se CPF 123.456.789-09 e-mail a@b.com fone (71) 99999-1234",
+			"texto":"Intime-se CPF 123.456.789-09 e-mail a@b.com fone (71) 99999-1234. Prazo de 15 dias.",
+			"destinatarios":[{"nome":"Empresa Ficticia LTDA","polo":"PASSIVO",
+				"advogados":[{"nome":"Advogada Ficticia","numero_oab":"12345","uf_oab":"BA"}]}],
 			"link":"https://comunicaapi.pje.jus.br/certidao/x"}]}`))
 	}))
 	defer djenSrv.Close()
@@ -289,7 +291,17 @@ func TestPublicacoesDJENRedigidas(t *testing.T) {
 	if !ok || len(pubs) != 1 {
 		t.Fatalf("publicações inesperadas: %v", corpo["publicacoes"])
 	}
-	trecho := pubs[0].(map[string]any)["trecho"].(string)
+	pub := pubs[0].(map[string]any)
+	trecho := pub["trecho"].(string) + pub["texto"].(string)
+	if !strings.Contains(pub["texto"].(string), "Prazo de 15 dias") {
+		t.Errorf("teor completo não veio: %v", pub["texto"])
+	}
+	dests := pub["destinatarios"].([]any)
+	if len(dests) != 1 ||
+		dests[0].(map[string]any)["nome"] != "Empresa Ficticia LTDA" ||
+		dests[0].(map[string]any)["advogados"].([]any)[0] != "Advogada Ficticia — OAB 12345/BA" {
+		t.Errorf("partes/OAB da publicação não exibidos: %v", dests)
+	}
 	for _, vazamento := range []string{"123.456.789-09", "a@b.com", "99999-1234"} {
 		if strings.Contains(trecho, vazamento) {
 			t.Errorf("dado sensível vazou: %s em %q", vazamento, trecho)

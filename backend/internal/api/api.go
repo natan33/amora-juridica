@@ -2,7 +2,8 @@
 // do número CNJ e consulta pública (DataJud + TJBA/PJe quando Bahia).
 //
 // Só biblioteca padrão. Regras do portal:
-//   - só dados públicos; nunca CPF/documentos/partes;
+//   - só dados públicos; CPF/CNPJ/e-mail/telefone sempre redigidos
+//     (partes/OAB só como constam da publicação pública do DJEN);
 //   - captcha/WAF nunca é contornado: a fonte bloqueada vira aviso;
 //   - falha de uma fonte não derruba a outra nem a explicação offline;
 //   - o número consultado não vai para o log (só rota/status/duração).
@@ -290,6 +291,9 @@ type ProcessoSimples struct {
 	Classe                string                `json:"classe,omitempty"`
 	Assuntos              []string              `json:"assuntos,omitempty"`
 	OrgaoJulgador         string                `json:"orgao_julgador,omitempty"`
+	CodigoMunicipioIBGE   string                `json:"codigo_municipio_ibge,omitempty"`
+	Sistema               string                `json:"sistema,omitempty"`
+	Formato               string                `json:"formato,omitempty"`
 	DataAjuizamento       string                `json:"data_ajuizamento,omitempty"`
 	UltimaAtualizacaoBase string                `json:"ultima_atualizacao_base,omitempty"`
 	TotalMovimentacoes    int                   `json:"total_movimentacoes"`
@@ -308,15 +312,26 @@ type TJBAExposto struct {
 	Movimentacoes      []MovimentacaoSimples `json:"movimentacoes,omitempty"`
 }
 
+// DestinatarioSimples: parte/advogado como na publicação pública,
+// com redação defensiva de documento/e-mail/telefone.
+type DestinatarioSimples struct {
+	Nome      string   `json:"nome,omitempty"`
+	Polo      string   `json:"polo,omitempty"`
+	Advogados []string `json:"advogados,omitempty"` // "Nome — OAB 12345/BA"
+}
+
 // PublicacaoSimples é a publicação do DJEN como a tela mostra:
-// trecho redigido, sem partes/OAB, com link oficial.
+// teor completo redigido (só documento/e-mail/telefone), partes/OAB
+// como no diário e link oficial.
 type PublicacaoSimples struct {
-	Data     string `json:"data,omitempty"`
-	Tribunal string `json:"tribunal,omitempty"`
-	Orgao    string `json:"orgao,omitempty"`
-	Tipo     string `json:"tipo,omitempty"`
-	Trecho   string `json:"trecho,omitempty"`
-	Link     string `json:"link,omitempty"`
+	Data          string                `json:"data,omitempty"`
+	Tribunal      string                `json:"tribunal,omitempty"`
+	Orgao         string                `json:"orgao,omitempty"`
+	Tipo          string                `json:"tipo,omitempty"`
+	Trecho        string                `json:"trecho,omitempty"`
+	Texto         string                `json:"texto,omitempty"`
+	Link          string                `json:"link,omitempty"`
+	Destinatarios []DestinatarioSimples `json:"destinatarios,omitempty"`
 }
 
 type RespostaProcesso struct {
@@ -408,8 +423,13 @@ func simplificar(p datajud.Processo) *ProcessoSimples {
 		OrgaoJulgador:         redigir(textoDe(p.OrgaoJulgador)),
 		DataAjuizamento:       textoDe(p.DataAjuizamento),
 		UltimaAtualizacaoBase: textoDe(p.UltimaAtualizacaoBase),
+		Sistema:               redigir(textoDe(p.Sistema)),
+		Formato:               redigir(textoDe(p.Formato)),
 		TotalMovimentacoes:    p.TotalMovimentacoes,
 		Movimentacoes:         []MovimentacaoSimples{},
+	}
+	if orgao, ok := p.OrgaoJulgador.(map[string]any); ok {
+		s.CodigoMunicipioIBGE = textoDe(orgao["codigoMunicipioIBGE"])
 	}
 	for _, a := range p.Assuntos {
 		if nome := redigir(textoDe(a)); nome != "" {
@@ -631,9 +651,27 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 			if len(trecho) > 600 {
 				trecho = trecho[:600] + "…"
 			}
+			texto := redigir(strings.TrimSpace(pub.Texto))
+			if len(texto) > 20000 { // teto defensivo do teor exibido
+				texto = texto[:20000] + "… [teor truncado; veja o diário oficial]"
+			}
 			simples := PublicacaoSimples{
 				Data: pub.DataDisponibilizacao, Tribunal: redigir(pub.Tribunal),
-				Orgao: redigir(pub.Orgao), Tipo: redigir(pub.Tipo), Trecho: trecho,
+				Orgao: redigir(pub.Orgao), Tipo: redigir(pub.Tipo),
+				Trecho: trecho, Texto: texto,
+			}
+			for _, dest := range pub.Destinatarios {
+				d := DestinatarioSimples{
+					Nome: redigir(dest.Nome), Polo: redigir(dest.Polo),
+				}
+				for _, adv := range dest.Advogados {
+					rotulo := redigir(adv.Nome)
+					if adv.OAB != "" {
+						rotulo += " — OAB " + redigir(adv.OAB)
+					}
+					d.Advogados = append(d.Advogados, strings.TrimSpace(rotulo))
+				}
+				simples.Destinatarios = append(simples.Destinatarios, d)
 			}
 			if u, err := url.Parse(pub.Link); err == nil &&
 				u.Scheme == "https" && strings.HasSuffix(u.Hostname(), ".jus.br") {
