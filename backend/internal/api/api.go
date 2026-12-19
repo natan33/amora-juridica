@@ -27,6 +27,7 @@ import (
 	"portal-processos/backend/internal/cnj"
 	"portal-processos/backend/internal/cruzamento"
 	"portal-processos/backend/internal/datajud"
+	"portal-processos/backend/internal/djen"
 	"portal-processos/backend/internal/prazo"
 	"portal-processos/backend/internal/rpa"
 	"portal-processos/backend/internal/tjba"
@@ -36,9 +37,10 @@ import (
 type Servidor struct {
 	DataJud   *datajud.Cliente
 	TJBA      *tjba.Cliente
-	RPA       *rpa.Cliente // opcional (RPA_URL); nil = desligado
-	Origens   []string     // CORS permitidos (front separado)
-	StaticDir string       // build do front; "" = só API
+	RPA       *rpa.Cliente  // opcional (RPA_URL); nil = desligado
+	DJEN      *djen.Cliente // publicações DJEN; nil = desligado
+	Origens   []string      // CORS permitidos (front separado)
+	StaticDir string        // build do front; "" = só API
 	// LimitePorMinuto por IP nas rotas /api (0 = padrão 30).
 	LimitePorMinuto int
 	// ConfiarProxy: usar X-Forwarded-For para o IP (só atrás de proxy próprio).
@@ -75,6 +77,7 @@ func Novo() *Servidor {
 		DataJud:      datajud.Novo(datajud.Opcoes{Timeout: 12 * time.Second, CacheTTL: time.Hour}),
 		TJBA:         tjba.Novo(tjba.Opcoes{Timeout: 10 * time.Second}),
 		RPA:          rpa.Novo(),
+		DJEN:         djen.Novo(djen.Opcoes{}),
 		Origens:      origens,
 		StaticDir:    static,
 		ConfiarProxy: os.Getenv("TRUST_PROXY") == "1",
@@ -305,12 +308,24 @@ type TJBAExposto struct {
 	Movimentacoes      []MovimentacaoSimples `json:"movimentacoes,omitempty"`
 }
 
+// PublicacaoSimples é a publicação do DJEN como a tela mostra:
+// trecho redigido, sem partes/OAB, com link oficial.
+type PublicacaoSimples struct {
+	Data     string `json:"data,omitempty"`
+	Tribunal string `json:"tribunal,omitempty"`
+	Orgao    string `json:"orgao,omitempty"`
+	Tipo     string `json:"tipo,omitempty"`
+	Trecho   string `json:"trecho,omitempty"`
+	Link     string `json:"link,omitempty"`
+}
+
 type RespostaProcesso struct {
 	Explicacao   cnj.Explicacao         `json:"explicacao"`
 	Encontrado   bool                   `json:"encontrado"`
 	Processo     *ProcessoSimples       `json:"processo,omitempty"`
 	TJBA         *TJBAExposto           `json:"tjba,omitempty"`
 	RPA          *TJBAExposto           `json:"rpa,omitempty"`
+	Publicacoes  []PublicacaoSimples    `json:"publicacoes,omitempty"`
 	Comparacao   *cruzamento.Comparacao `json:"comparacao,omitempty"`
 	Fontes       map[string]string      `json:"fontes"`
 	Avisos       []string               `json:"avisos"`
@@ -365,12 +380,14 @@ var (
 	reCPF   = regexp.MustCompile(`\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b|\b\d{11}\b`)
 	reCNPJ  = regexp.MustCompile(`\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\b\d{14}\b`)
 	reEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
+	reFone  = regexp.MustCompile(`\(?\b\d{2}\)?[\s-]?9?\d{4}[-\s]\d{4}\b`)
 )
 
 func redigir(texto string) string {
 	texto = reCNPJ.ReplaceAllString(texto, "[documento oculto]")
 	texto = reCPF.ReplaceAllString(texto, "[documento oculto]")
-	return reEmail.ReplaceAllString(texto, "[e-mail oculto]")
+	texto = reEmail.ReplaceAllString(texto, "[e-mail oculto]")
+	return reFone.ReplaceAllString(texto, "[telefone oculto]")
 }
 
 func soDigitosTexto(v string) string {
@@ -557,6 +574,18 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 			canalRPA <- resultadoRPA{s.RPA.Consultar(ctx, numeroTexto, "tjba-pje")}
 		}()
 	}
+	type resultadoDJEN struct{ r *djen.Resultado }
+	canalDJEN := make(chan resultadoDJEN, 1)
+	if s.DJEN != nil {
+		go func() {
+			defer func() {
+				if recover() != nil {
+					canalDJEN <- resultadoDJEN{&djen.Resultado{Status: "erro"}}
+				}
+			}()
+			canalDJEN <- resultadoDJEN{s.DJEN.Consultar(ctx, numeroTexto)}
+		}()
+	}
 	consulta := (<-canalDJ).c
 	var portal *tjba.Resultado
 	if ehBahia {
@@ -592,6 +621,35 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if s.RPA == nil {
 		resp.Fontes["rpa"] = "desligado"
+	}
+
+	if s.DJEN != nil {
+		resultadoDJEN := (<-canalDJEN).r
+		resp.Fontes["djen"] = resultadoDJEN.Status
+		for _, pub := range resultadoDJEN.Publicacoes {
+			trecho := redigir(strings.Join(strings.Fields(pub.Texto), " "))
+			if len(trecho) > 600 {
+				trecho = trecho[:600] + "…"
+			}
+			simples := PublicacaoSimples{
+				Data: pub.DataDisponibilizacao, Tribunal: redigir(pub.Tribunal),
+				Orgao: redigir(pub.Orgao), Tipo: redigir(pub.Tipo), Trecho: trecho,
+			}
+			if u, err := url.Parse(pub.Link); err == nil &&
+				u.Scheme == "https" && strings.HasSuffix(u.Hostname(), ".jus.br") {
+				simples.Link = pub.Link
+			}
+			resp.Publicacoes = append(resp.Publicacoes, simples)
+		}
+		if len(resp.Publicacoes) > 0 {
+			resp.Encontrado = true
+			resp.Avisos = append(resp.Avisos,
+				"Publicação no Diário de Justiça Eletrônico Nacional (DJEN) "+
+					"não é confirmação de leitura: prazo se confere no diário "+
+					"oficial e com o advogado do caso.")
+		}
+	} else {
+		resp.Fontes["djen"] = "desligado"
 	}
 
 	// Só aceita hit do número exato e sem sigilo.

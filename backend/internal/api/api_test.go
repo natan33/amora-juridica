@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"portal-processos/backend/internal/datajud"
+	"portal-processos/backend/internal/djen"
 	"portal-processos/backend/internal/tjba"
 )
 
@@ -266,5 +267,35 @@ func TestRedigirDocumentosEEmail(t *testing.T) {
 		if strings.Contains(saida, "123") || strings.Contains(saida, "@") {
 			t.Errorf("não redigiu %q -> %q", entrada, saida)
 		}
+	}
+}
+
+func TestPublicacoesDJENRedigidas(t *testing.T) {
+	djenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[{
+			"data_disponibilizacao":"2026-12-10","siglaTribunal":"TRF1",
+			"nomeOrgao":"Vara fictícia","tipoComunicacao":"Intimação",
+			"numero_processo":"0000832-35.2018.4.01.3202",
+			"texto":"Intime-se CPF 123.456.789-09 e-mail a@b.com fone (71) 99999-1234",
+			"link":"https://comunicaapi.pje.jus.br/certidao/x"}]}`))
+	}))
+	defer djenSrv.Close()
+	s := servidorTeste(func(ctx context.Context, url string, h map[string]string, b []byte) (int, string, error) {
+		return 200, respostaDataJud, nil
+	})
+	s.DJEN = djen.Novo(djen.Opcoes{BaseURL: djenSrv.URL, CacheTTL: -1})
+	_, corpo := chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	pubs, ok := corpo["publicacoes"].([]any)
+	if !ok || len(pubs) != 1 {
+		t.Fatalf("publicações inesperadas: %v", corpo["publicacoes"])
+	}
+	trecho := pubs[0].(map[string]any)["trecho"].(string)
+	for _, vazamento := range []string{"123.456.789-09", "a@b.com", "99999-1234"} {
+		if strings.Contains(trecho, vazamento) {
+			t.Errorf("dado sensível vazou: %s em %q", vazamento, trecho)
+		}
+	}
+	if corpo["fontes"].(map[string]any)["djen"] != "ok" {
+		t.Errorf("fonte djen inesperada: %v", corpo["fontes"])
 	}
 }
