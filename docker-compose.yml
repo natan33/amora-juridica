@@ -1,0 +1,20 @@
+# MVP sem banco e sem Redis: cache em memória (5 min) e rate limit
+# em memória bastam para uma instância. Redis/PostgreSQL só entram
+# quando houver mais de uma instância ou histórico de consultas.
+services:
+  portal:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Chave pública do DataJud. Sem ela, o backend busca na wiki
+      # oficial do CNJ. Nunca commite a chave.
+      DATAJUD_API_KEY: "${DATAJUD_API_KEY:-}"
+      # Front em outro domínio (ex.: Cloudflare Pages):
+      # ALLOWED_ORIGINS: "https://seu-front.pages.dev"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
