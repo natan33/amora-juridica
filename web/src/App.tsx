@@ -140,7 +140,8 @@ export default function App() {
       <footer>
         <p>
           Consulta pública e gratuita, com dados da base nacional do CNJ
-          (DataJud) e, para a Bahia, da consulta pública do TJBA/PJe. A base
+          (DataJud), das publicações do Diário de Justiça Eletrônico
+          Nacional (DJEN) e, para a Bahia, da consulta pública do TJBA/PJe. A base
           nacional pode estar atrasada em relação ao site do tribunal.
         </p>
         <p>
@@ -154,7 +155,7 @@ export default function App() {
 }
 
 function Resultado({ resposta }: { resposta: RespostaProcesso }) {
-  const { explicacao, processo, tjba, rpa } = resposta;
+  const { explicacao, processo, tjba, rpa, publicacoes } = resposta;
   const [mostrarTodas, setMostrarTodas] = useState(false);
   const visiveis = processo
     ? (mostrarTodas ? processo.movimentacoes : processo.movimentacoes.slice(0, 50))
@@ -303,6 +304,52 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
             </a>
             .
           </p>
+        </div>
+      )}
+
+      {explicacao.valido && (
+        <div className="cartao">
+          <h3>Publicações no Diário de Justiça (DJEN)</h3>
+          {publicacoes && publicacoes.length > 0 ? (
+            <>
+              <p>
+                Achamos {publicacoes.length} publicação(ões) deste processo
+                no diário oficial nacional. É de publicação que costuma sair
+                prazo — mas isto <strong>não é confirmação de leitura</strong>:
+                confira no diário oficial e com o advogado do caso.
+              </p>
+              <ol className="linha-do-tempo">
+                {publicacoes.map((pub, i) => (
+                  <li key={`${pub.data}-${i}`}>
+                    <time>{dataSimples(pub.data)}</time>
+                    <strong>
+                      {[pub.tipo, pub.tribunal, pub.orgao].filter(Boolean).join(" · ") || "Publicação"}
+                    </strong>
+                    {pub.trecho && <span>{pub.trecho}</span>}
+                    {pub.link && (
+                      <span>
+                        <a href={pub.link} target="_blank" rel="noreferrer">
+                          Ver no diário oficial (abre em outra aba)
+                        </a>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : resposta.fontes.djen === "erro" ? (
+            <p>
+              Não conseguimos consultar o Diário de Justiça agora. Tente de
+              novo em alguns minutos — isso não quer dizer que não há
+              publicação.
+            </p>
+          ) : (
+            <p>
+              Nenhuma publicação deste processo foi encontrada no Diário de
+              Justiça Eletrônico Nacional. Isso pode acontecer se ainda não
+              houve intimação por diário ou se o processo está em sigilo.
+            </p>
+          )}
         </div>
       )}
 

@@ -36,12 +36,22 @@ export interface FontePortal {
   erro?: string;
 }
 
+export interface Publicacao {
+  data?: string;
+  tribunal?: string;
+  orgao?: string;
+  tipo?: string;
+  trecho?: string;
+  link?: string;
+}
+
 export interface RespostaProcesso {
   explicacao: Explicacao;
   encontrado: boolean;
   processo?: Processo;
   tjba?: FontePortal;
   rpa?: FontePortal;
+  publicacoes?: Publicacao[];
   fontes: Record<string, string>;
   avisos: string[];
   consultado_em?: string;
