@@ -100,6 +100,7 @@ export default function App() {
           type="text"
           inputMode="numeric"
           autoComplete="off"
+          maxLength={25}
           aria-describedby="ajuda contador"
           aria-invalid={estado.tipo === "erro"}
           placeholder="0000000-00.0000.0.00.0000"

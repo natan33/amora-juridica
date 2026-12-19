@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +46,8 @@ type Servidor struct {
 
 	mu      sync.Mutex
 	janelas map[string][]time.Time
+	// sem limita consultas em voo (protege as fontes públicas).
+	sem chan struct{}
 }
 
 // Novo cria o servidor com timeouts curtos: portal para leigo não pode
@@ -75,6 +79,7 @@ func Novo() *Servidor {
 		StaticDir:    static,
 		ConfiarProxy: os.Getenv("TRUST_PROXY") == "1",
 		janelas:      map[string][]time.Time{},
+		sem:          make(chan struct{}, 8),
 	}
 }
 
@@ -105,7 +110,7 @@ func (s *Servidor) middleware(proximo http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'")
+			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -127,18 +132,21 @@ func (s *Servidor) middleware(proximo http.Handler) http.Handler {
 			if r.URL.Path == "/api/processo" {
 				limite = 10 // protege DataJud/TJBA (fontes públicas)
 				chave += "|processo"
-				if !s.permitirLimite("global|processo", 60) {
-					h.Set("Retry-After", "60")
-					escreverJSON(w, http.StatusTooManyRequests, map[string]any{
-						"erro": "Muitas consultas no momento. Espere um minuto e tente de novo.",
-					})
-					return
-				}
 			}
+			// Por IP primeiro: um IP só consome do limite global a
+			// própria cota — não derruba a rota para todo mundo.
 			if !s.permitirLimite(chave, limite) {
 				h.Set("Retry-After", "60")
 				escreverJSON(w, http.StatusTooManyRequests, map[string]any{
 					"erro": "Muitas consultas seguidas. Espere um minuto e tente de novo.",
+				})
+				return
+			}
+			if r.URL.Path == "/api/processo" &&
+				!s.permitirLimite("global|processo", 60) {
+				h.Set("Retry-After", "60")
+				escreverJSON(w, http.StatusTooManyRequests, map[string]any{
+					"erro": "Muitas consultas no momento. Espere um minuto e tente de novo.",
 				})
 				return
 			}
@@ -173,17 +181,29 @@ func (s *Servidor) origemPermitida(origem string) bool {
 }
 
 func (s *Servidor) ipCliente(r *http.Request) string {
+	candidato := ""
 	if s.ConfiarProxy {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			partes := strings.Split(xff, ",")
-			return strings.TrimSpace(partes[len(partes)-1])
+			candidato = strings.TrimSpace(partes[len(partes)-1])
 		}
 	}
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	if candidato == "" {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			return "desconhecido"
+		}
+		candidato = ip
 	}
-	return ip
+	ip := net.ParseIP(candidato)
+	if ip == nil {
+		return "desconhecido" // header forjado não vira chave livre
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return ip4.String()
+	}
+	// IPv6: agrupa por /64 (rotação de endereço não zera o limite).
+	return ip.Mask(net.CIDRMask(64, 128)).String()
 }
 
 // permitir é um rate limit simples em memória (janela de 1 minuto).
@@ -324,13 +344,33 @@ func textoDe(v any) string {
 
 func sigiloso(p datajud.Processo) bool {
 	switch v := p.NivelSigilo.(type) {
+	case nil:
+		return false // campo ausente: DataJud sempre envia; não esconder tudo
 	case float64:
 		return v > 0
 	case string:
 		n, err := strconv.Atoi(strings.TrimSpace(v))
-		return err == nil && n > 0
+		if err != nil {
+			return true // tipo inesperado: fail-closed
+		}
+		return n > 0
+	default:
+		return true // ex.: true — na dúvida, não exibe
 	}
-	return false
+}
+
+// Redação defensiva: texto livre das fontes nunca exibe documento
+// ou e-mail, mesmo se a fonte embutir dado pessoal no nome.
+var (
+	reCPF   = regexp.MustCompile(`\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b|\b\d{11}\b`)
+	reCNPJ  = regexp.MustCompile(`\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\b\d{14}\b`)
+	reEmail = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
+)
+
+func redigir(texto string) string {
+	texto = reCNPJ.ReplaceAllString(texto, "[documento oculto]")
+	texto = reCPF.ReplaceAllString(texto, "[documento oculto]")
+	return reEmail.ReplaceAllString(texto, "[e-mail oculto]")
 }
 
 func soDigitosTexto(v string) string {
@@ -345,23 +385,23 @@ func soDigitosTexto(v string) string {
 
 func simplificar(p datajud.Processo) *ProcessoSimples {
 	s := &ProcessoSimples{
-		Tribunal:              textoDe(p.Tribunal),
-		Grau:                  textoDe(p.Grau),
-		Classe:                textoDe(p.Classe),
-		OrgaoJulgador:         textoDe(p.OrgaoJulgador),
+		Tribunal:              redigir(textoDe(p.Tribunal)),
+		Grau:                  redigir(textoDe(p.Grau)),
+		Classe:                redigir(textoDe(p.Classe)),
+		OrgaoJulgador:         redigir(textoDe(p.OrgaoJulgador)),
 		DataAjuizamento:       textoDe(p.DataAjuizamento),
 		UltimaAtualizacaoBase: textoDe(p.UltimaAtualizacaoBase),
 		TotalMovimentacoes:    p.TotalMovimentacoes,
 		Movimentacoes:         []MovimentacaoSimples{},
 	}
 	for _, a := range p.Assuntos {
-		if nome := textoDe(a); nome != "" {
+		if nome := redigir(textoDe(a)); nome != "" {
 			s.Assuntos = append(s.Assuntos, nome)
 		}
 	}
 	movs := make([]MovimentacaoSimples, 0, len(p.Movimentacoes))
 	for _, m := range p.Movimentacoes {
-		nome := textoDe(m.Nome)
+		nome := redigir(textoDe(m.Nome))
 		if nome == "" {
 			continue
 		}
@@ -380,9 +420,52 @@ func simplificar(p datajud.Processo) *ProcessoSimples {
 	return s
 }
 
+// validarRPA não confia no contrato do serviço RPA: status em
+// allowlist, teto de itens, nome redigido/truncado, número conferido
+// e link só https em host oficial .jus.br.
+func validarRPA(r *rpa.Resultado, numeroFormatado string) (*TJBAExposto, string) {
+	permitidos := map[string]bool{
+		"ok": true, "bloqueado_captcha": true, "nao_encontrado": true,
+		"fora_de_escopo": true, "erro": true,
+	}
+	if r == nil || !permitidos[r.Status] ||
+		(r.NumeroFormatado != "" && r.NumeroFormatado != numeroFormatado) {
+		return &TJBAExposto{OK: false, Status: "erro"}, "erro"
+	}
+	exposto := &TJBAExposto{OK: r.OK && r.Status == "ok", Status: r.Status}
+	if u, err := url.Parse(r.URLConsulta); err == nil &&
+		u.Scheme == "https" && strings.HasSuffix(u.Hostname(), ".jus.br") {
+		exposto.URLConsulta = r.URLConsulta
+	}
+	movs := r.Movimentacoes
+	if len(movs) > maxMovimentacoes {
+		movs = movs[:maxMovimentacoes]
+	}
+	for _, m := range movs {
+		nome := redigir(m.Nome)
+		if len(nome) > 200 {
+			nome = nome[:200]
+		}
+		exposto.Movimentacoes = append(exposto.Movimentacoes,
+			MovimentacaoSimples{DataHora: m.DataHora, Nome: nome})
+	}
+	exposto.TotalMovimentacoes = len(exposto.Movimentacoes)
+	if r.UltimaMovimentacao != nil && len(exposto.Movimentacoes) > 0 {
+		ultima := exposto.Movimentacoes[len(exposto.Movimentacoes)-1]
+		exposto.UltimaMovimentacao = &ultima
+	}
+	return exposto, r.Status
+}
+
 // processo: explicação offline sempre + fontes públicas em paralelo.
 func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 	numeroTexto := strings.TrimSpace(r.URL.Query().Get("numero"))
+	if len(numeroTexto) > 40 {
+		escreverJSON(w, http.StatusBadRequest, map[string]any{
+			"erro": "Número do processo inválido. Confira e tente de novo.",
+		})
+		return
+	}
 	if numeroTexto == "" {
 		escreverJSON(w, http.StatusBadRequest, map[string]any{
 			"erro": "Informe o número do processo.",
@@ -417,6 +500,20 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.sem != nil {
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		case <-time.After(2 * time.Second):
+			w.Header().Set("Retry-After", "60")
+			escreverJSON(w, http.StatusTooManyRequests, map[string]any{
+				"erro": "Muitas consultas ao mesmo tempo. Espere um minuto e tente de novo.",
+			})
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
 	limite := 15 * time.Second
 	if s.RPA != nil {
 		limite = 25 * time.Second // navegador do RPA demora mais
@@ -469,21 +566,17 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 			TotalMovimentacoes: portal.TotalMovimentacoes}
 		for _, m := range portal.Movimentacoes {
 			exposto.Movimentacoes = append(exposto.Movimentacoes,
-				MovimentacaoSimples{DataHora: m.DataHora, Nome: m.Nome})
+				MovimentacaoSimples{DataHora: m.DataHora, Nome: redigir(m.Nome)})
 		}
 		if portal.UltimaMovimentacao != nil {
 			exposto.UltimaMovimentacao = &MovimentacaoSimples{
 				DataHora: portal.UltimaMovimentacao.DataHora,
-				Nome:     portal.UltimaMovimentacao.Nome}
+				Nome:     redigir(portal.UltimaMovimentacao.Nome)}
 		}
 		resp.TJBA = exposto
 		resp.Fontes["tjba"] = portal.Status
-		comp := cruzamento.Comparar(consulta, portal)
-		resp.Comparacao = &comp
 	} else {
 		resp.Fontes["tjba"] = "fora_de_escopo"
-		// Fora da Bahia não é erro: a base nacional cobre o Brasil todo;
-		// só a consulta direta no portal do TJBA é que não se aplica.
 		resp.Avisos = append(resp.Avisos,
 			"Este processo não é da Bahia, então a consulta direta no "+
 				"portal do TJBA não se aplica a ele. A base nacional "+
@@ -493,22 +586,8 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 
 	if usarRPA {
 		resultadoRPA := (<-canalRPA).r
-		exposto := &TJBAExposto{OK: resultadoRPA.OK,
-			Status:             resultadoRPA.Status,
-			URLConsulta:        resultadoRPA.URLConsulta,
-			TotalMovimentacoes: resultadoRPA.TotalMovimentacoes}
-		for _, m := range resultadoRPA.Movimentacoes {
-			exposto.Movimentacoes = append(exposto.Movimentacoes,
-				MovimentacaoSimples{DataHora: m.DataHora, Nome: m.Nome})
-		}
-		if resultadoRPA.UltimaMovimentacao != nil {
-			exposto.UltimaMovimentacao = &MovimentacaoSimples{
-				DataHora: resultadoRPA.UltimaMovimentacao.DataHora,
-				Nome:     resultadoRPA.UltimaMovimentacao.Nome}
-		}
-		resp.RPA = exposto
-		resp.Fontes["rpa"] = resultadoRPA.Status
-		if resultadoRPA.OK {
+		resp.RPA, resp.Fontes["rpa"] = validarRPA(resultadoRPA, explicacao.NumeroFormatado)
+		if resp.RPA.OK && len(resp.RPA.Movimentacoes) > 0 {
 			resp.Encontrado = true
 		}
 	} else if s.RPA == nil {
@@ -522,6 +601,14 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		if soDigitosTexto(textoDe(proc.NumeroProcesso)) == digitosPedido && !sigiloso(proc) {
 			exatos = append(exatos, proc)
 		}
+	}
+	if ehBahia && portal != nil {
+		// Cruzamento só com hit exato e sem sigilo já filtrado:
+		// sigiloso/outro número nunca vaza pela comparação.
+		filtrada := *consulta
+		filtrada.Processos = exatos
+		comp := cruzamento.Comparar(&filtrada, portal)
+		resp.Comparacao = &comp
 	}
 	switch {
 	case explicacao.AliasDataJud == "":
@@ -585,7 +672,21 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 // estatico serve o build do React com fallback de SPA.
 func (s *Servidor) estatico(w http.ResponseWriter, r *http.Request) {
 	caminho := filepath.Clean("/" + r.URL.Path)
+	for _, parte := range strings.Split(caminho, "/") {
+		if strings.HasPrefix(parte, ".") && parte != "." {
+			escreverJSON(w, http.StatusNotFound, map[string]any{"erro": "Rota não encontrada."})
+			return
+		}
+	}
 	arquivo := filepath.Join(s.StaticDir, caminho)
+	if real, err := filepath.EvalSymlinks(arquivo); err == nil {
+		if base, err := filepath.EvalSymlinks(s.StaticDir); err == nil &&
+			real != base && !strings.HasPrefix(real, base+string(filepath.Separator)) {
+			escreverJSON(w, http.StatusNotFound, map[string]any{"erro": "Rota não encontrada."})
+			return
+		}
+		arquivo = real
+	}
 	if st, err := os.Stat(arquivo); err == nil && !st.IsDir() {
 		if strings.HasPrefix(caminho, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -616,6 +717,12 @@ func (s *Servidor) prazo(w http.ResponseWriter, r *http.Request) {
 	var feriados []string
 	if v := consulta.Get("feriados"); v != "" {
 		feriados = strings.Split(v, ",")
+		if len(feriados) > 100 {
+			escreverJSON(w, http.StatusBadRequest, map[string]any{
+				"erro": "Informe no máximo 100 feriados locais.",
+			})
+			return
+		}
 	}
 	resultado, err := prazo.Calcular(consulta.Get("data"), dias, feriados)
 	if err != nil {

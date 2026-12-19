@@ -108,7 +108,7 @@ func Calcular(disponibilizacao string, dias int, feriadosLocais []string) (*Resu
 	locais := map[string]bool{}
 	for _, feriado := range feriadosLocais {
 		if _, err := time.Parse(formato, feriado); err != nil {
-			return nil, fmt.Errorf("feriado local inválido: %q (use AAAA-MM-DD)", feriado)
+			return nil, fmt.Errorf("feriado local inválido; use AAAA-MM-DD")
 		}
 		locais[feriado] = true
 	}

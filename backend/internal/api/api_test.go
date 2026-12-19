@@ -213,3 +213,58 @@ func TestMensagemDigitoErradoNaoConsulta(t *testing.T) {
 		t.Errorf("aviso de dígito errado incompleto: %s", avisos)
 	}
 }
+
+// Red team nº 1: sigiloso da Bahia não vaza pela comparação.
+func TestBahiaSigilosoNaoVazaNaComparacao(t *testing.T) {
+	resposta := `{"hits":{"total":{"value":1},"hits":[{"_source":{
+	  "numeroProcesso":"12345670420248050001","tribunal":"TJBA","grau":"G1",
+	  "classe":{"nome":"Classe sigilosa"},"nivelSigilo":1,
+	  "movimentos":[{"nome":"Movimento secreto","dataHora":"2026-01-01T00:00:00.000Z"}]
+	}}]}}`
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, resposta, nil
+	})
+	_, corpo := chamar(t, s, "/api/processo?numero=1234567-04.2024.8.05.0001")
+	bruto, _ := json.Marshal(corpo)
+	if strings.Contains(string(bruto), "secreto") ||
+		strings.Contains(string(bruto), "sigilosa") {
+		t.Errorf("sigiloso vazou na resposta: %s", bruto)
+	}
+	if corpo["encontrado"] != false {
+		t.Errorf("sigiloso não pode ser encontrado: %v", corpo)
+	}
+}
+
+// Red team nº 2: um IP não queima o limite global dos outros.
+func TestRateLimitGlobalNaoQueimavelPorUmIP(t *testing.T) {
+	s := servidorTeste(func(_ context.Context, _ string,
+		_ map[string]string, _ []byte) (int, string, error) {
+		return 200, respostaDataJud, nil
+	})
+	// 60 tentativas do mesmo IP: só 10 passam do limite por IP.
+	for i := 0; i < 60; i++ {
+		chamar(t, s, "/api/processo?numero="+numeroExemplo)
+	}
+	// Outro IP ainda consegue consultar.
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/processo?numero="+numeroExemplo, nil)
+	req.RemoteAddr = "203.0.113.9:1234"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("outro IP tomou %d; global foi queimado por um IP só", rec.Code)
+	}
+}
+
+func TestRedigirDocumentosEEmail(t *testing.T) {
+	for _, entrada := range []string{
+		"Intimação de 123.456.789-09", "CPF 123 456 789 09",
+		"CNPJ 12.345.678/0001-90", "contato fulano@exemplo.com",
+	} {
+		saida := redigir(entrada)
+		if strings.Contains(saida, "123") || strings.Contains(saida, "@") {
+			t.Errorf("não redigiu %q -> %q", entrada, saida)
+		}
+	}
+}

@@ -76,8 +76,8 @@ def consultar(
             fonte="RPA",
             numero_formatado=numero_texto,
             url_consulta="",
-            erro=f"Portal desconhecido: {portal_id!r}. "
-            f"Conhecidos: {', '.join(sorted(portais))}.",
+            erro="Portal desconhecido. Conhecidos: "
+            f"{', '.join(sorted(portais))}.",
         )
         return r.finalizar()
     try:
@@ -159,10 +159,12 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total, aguardar
                 seletor = portal.campos_trechos.get(trecho)
                 if seletor and nav.preencher(seletor, valor):
                     preenchidos += 1
-            if preenchidos == 0 and portal.campo_unico:
+            # Todos os trechos ou o campo único: parcial pesquisaria
+            # outro processo e devolveria andamento de terceiro.
+            if preenchidos < len(numero.trechos()) and portal.campo_unico:
                 if nav.preencher(portal.campo_unico, numero.formatado):
-                    preenchidos = 1
-            if preenchidos == 0:
+                    preenchidos = len(numero.trechos())
+            if preenchidos < len(numero.trechos()):
                 r.erro = (
                     "Não encontrei o campo do número do processo na "
                     "página; o portal pode ter mudado de layout. "
@@ -207,7 +209,18 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total, aguardar
                         detalhe, motivo = pagina_sem_captcha(nav)
                         if motivo:
                             return _bloqueado(r, motivo)
+                        pagina = detalhe
                         movimentacoes = parsers.extrair_movimentacoes(detalhe)
+            # Integridade: a página final precisa ser deste número.
+            if movimentacoes and numero.formatado not in pagina and \
+                    numero.digitos not in pagina:
+                r.status = STATUS_NAO_ENCONTRADO
+                r.avisos.append(
+                    "A página retornada não confirma o número "
+                    "consultado, então não exibimos movimentações "
+                    "dela. Confira à mão no link oficial."
+                )
+                return r
             if not movimentacoes:
                 r.status = STATUS_NAO_ENCONTRADO
                 r.avisos.append(
@@ -226,11 +239,10 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total, aguardar
                 "documentos."
             )
             return r
-    except Exception as e:  # navegador/rede: degrada, não derruba
+    except Exception:  # navegador/rede: degrada, não derruba
         r.status = STATUS_ERRO
         r.erro = (
-            f"Não consegui consultar o portal agora ({type(e).__name__}: "
-            f"{e}). Tente de novo em alguns minutos ou consulte à "
-            "mão no link oficial."
+            "Não consegui consultar o portal agora. Tente de novo "
+            "em alguns minutos ou consulte à mão no link oficial."
         )
         return r

@@ -137,7 +137,7 @@ def test_navegador_quebra_degrada():
     r = servico.consultar(
         NUMERO_BA, fabrica_navegador=fabrica(Quebrado(["<html></html>"]))
     )
-    assert r.status == "erro" and "chrome morreu" in r.erro
+    assert r.status == "erro" and "chrome" not in r.erro
 
 
 def test_modo_assistido_humano_resolve_captcha():
@@ -203,3 +203,43 @@ def test_portais_mapeados_alem_da_bahia():
     # Número da Bahia no portal de SP: fora da região, explica.
     r = servico.consultar(NUMERO_BA, portal_id="esaj-tjsp")
     assert "não é da região" in r.erro
+
+
+def test_preenchimento_parcial_nao_pesquisa():
+    # Só 1 campo aceita preencher: não pode pesquisar outro processo.
+    class Parcial(NavegadorFake):
+        def preencher(self, seletor, texto):
+            return "ano" in seletor
+
+    fake = Parcial(["<html><body>form</body></html>",
+                    fixture("detalhe_tjba.html")])
+    r = servico.consultar(NUMERO_BA, fabrica_navegador=fabrica(fake))
+    assert r.status == "erro" and not r.ok
+
+
+def test_detalhe_de_outro_numero_nao_exibe():
+    detalhe_outro = fixture("detalhe_tjba.html").replace(
+        "1234567-04.2024.8.05.0001", "9999999-99.2024.8.05.0001")
+    lista = ('<html><body><a href="https://consultapublicapje.tjba.jus.br'
+             '/pje/ConsultaPublica/Detalhe/listView.seam?idProcesso=42">'
+             "abrir</a></body></html>")
+    fake = NavegadorFake(
+        ["<html><body>formulário</body></html>", lista, detalhe_outro])
+    r = servico.consultar(NUMERO_BA, fabrica_navegador=fabrica(fake))
+    assert not r.ok and r.total_movimentacoes == 0
+
+
+def test_parser_html_patologico_e_redacao():
+    import time
+
+    from portal_rpa import parsers
+
+    pagina = "<tr><td>" * 20000
+    inicio = time.monotonic()
+    parsers.extrair_movimentacoes(pagina)
+    assert time.monotonic() - inicio < 2
+    html = ("<table><tr><td>10/01/2025</td>"
+            "<td>Intimação 123 456 789 09 e fulano@exemplo.com</td>"
+            "</tr></table>")
+    movs = parsers.extrair_movimentacoes(html)
+    assert movs and "123" not in movs[0].nome and "@" not in movs[0].nome

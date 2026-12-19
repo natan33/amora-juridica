@@ -82,6 +82,9 @@ func (c *Cliente) Consultar(ctx context.Context, numero, portal string) *Resulta
 	if err != nil {
 		return erro("Endereço do RPA inválido.")
 	}
+	if token := os.Getenv("RPA_TOKEN"); token != "" {
+		req.Header.Set("X-RPA-Token", token)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return erro("Serviço RPA não respondeu; consulta seguiu sem ele.")

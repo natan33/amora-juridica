@@ -4,3 +4,8 @@ web/dist/
 *.log
 backend/portal
 *.tsbuildinfo
+__pycache__/
+.venv/
+*.egg-info/
+.env.*
+!.env.example

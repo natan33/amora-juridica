@@ -60,8 +60,7 @@ def _tjba_pje() -> Portal:
         botoes_pesquisa=(
             'input[type="submit"][name*="search" i]',
             'input[type="submit"][value*="Pesquisar" i]',
-            'button[type="submit"]',
-            'input[type="submit"]',
+            'button[type="submit"][name*="search" i]',
         ),
         observacao=(
             "Formulário JSF fPP:numeroProcesso:* com os trechos do CNJ. "
