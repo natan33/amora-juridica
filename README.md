@@ -1,0 +1,108 @@
+# Portal de Processos
+
+Portal gratuito para qualquer pessoa consultar o andamento de um
+processo pelo número CNJ, em linguagem simples. Sem cadastro.
+
+## Em palavras simples
+
+A pessoa digita o número do processo (20 dígitos), toca em
+**Consultar** e vê:
+
+1. De qual tribunal é o processo e de que ano — isso sai do próprio
+   número, sem internet.
+2. O resumo: tipo de processo, assunto, onde está, quando começou.
+3. A última movimentação e o andamento completo, do mais recente
+   para o mais antigo, com tradução simples dos termos mais comuns
+   (ex.: "Conclusão" = foi para o juiz decidir).
+4. Para processos da Bahia, também tenta ler direto da consulta
+   pública do TJBA/PJe e cruza as duas fontes.
+
+Se a base nacional estiver fora do ar ou lenta, o portal explica o
+número mesmo assim e avisa com clareza — nunca mostra tela em branco
+nem inventa resultado.
+
+## Como rodar
+
+### Com Docker (recomendado)
+
+```bash
+docker compose up --build
+# abre em http://localhost:8080
+```
+
+Uma imagem só: o backend Go serve a API e o site. Sem banco e sem
+Redis no MVP (cache de 5 min e limite de consultas ficam em memória;
+só fazem falta com mais de uma instância).
+
+### Sem Docker (desenvolvimento)
+
+```bash
+# terminal 1 — backend Go (porta 8080)
+cd backend && go run ./cmd/portal
+
+# terminal 2 — frontend React (porta 5173, com proxy para a API)
+cd web && npm install && npm run dev
+```
+
+## API
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/saude` | Saúde do serviço |
+| `GET /api/validar?numero=...` | Valida e explica o número, offline |
+| `GET /api/processo?numero=...` | Explicação + DataJud (+ TJBA se Bahia) |
+
+Variáveis: veja `.env.example` (`DATAJUD_API_KEY` opcional,
+`ALLOWED_ORIGINS` para front em outro domínio, `PORT`, `STATIC_DIR`).
+Front separado: build com `VITE_API_URL=https://sua-api`.
+
+## Testes
+
+```bash
+cd backend && go vet ./... && go test ./...
+cd web && npm test && npm run build
+```
+
+Só números públicos de exemplo/fictícios nos testes. Nenhum dado real
+de cliente.
+
+## Arquitetura
+
+```
+backend/   Go, só biblioteca padrão
+  cmd/portal/          servidor HTTP
+  internal/api/        rotas, rate limit, CORS, arquivos estáticos
+  internal/cnj/        validação/explicação do número (offline)
+  internal/datajud/    cliente da API pública do CNJ
+  internal/tjba/       consulta pública TJBA/PJe (sem login)
+  internal/cruzamento/ comparação DataJud x portal do tribunal
+web/       React + TypeScript + Vite
+```
+
+Os pacotes `cnj`, `datajud`, `tjba` e `cruzamento` foram
+reaproveitados do projeto irmão **odisseu-jud-go** (mesmo autor),
+com os testes. O portal adiciona a camada HTTP e a interface.
+
+## Regras e limitações honestas
+
+- **Só dados públicos.** Não exibimos CPF, documentos nem partes.
+- **Captcha/WAF nunca é contornado.** Se o portal do tribunal pedir
+  verificação anti-robô, o site avisa e indica a consulta manual.
+- **A base nacional (DataJud) pode atrasar** em relação ao site do
+  tribunal — às vezes meses. O aviso aparece na tela.
+- Zero resultados **não prova** que o processo não existe (sigilo,
+  carga pendente, atraso da base).
+- **Não é aconselhamento jurídico.** A tradução dos andamentos é
+  explicação geral dos termos.
+- A consulta ao vivo depende da rede: em ambiente sem acesso bom ao
+  DataJud/TJBA, o portal degrada para a explicação offline com aviso
+  claro. A validação/explicação do número funciona sempre.
+- Limite de 30 consultas/minuto por IP para proteger as fontes
+  públicas.
+
+## Publicação (quando o dono decidir)
+
+Opções gratuitas comparadas em
+[`docs/hospedagem-gratuita.md`](docs/hospedagem-gratuita.md).
+Resumo: front no Cloudflare Pages; back no Oracle Always Free
+(São Paulo) ou, sem cartão, no Render Free. Nada foi publicado ainda.
