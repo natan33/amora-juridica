@@ -75,16 +75,35 @@ def _projudi_ba() -> Portal:
         id="projudi-ba",
         nome="TJBA — Projudi",
         fonte="TJBA/Projudi (consulta pública via RPA)",
-        url_consulta="",
+        url_consulta="https://projudi.tjba.jus.br/projudi/AcessoPublico",
         escopo=("8", "05"),
         implementado=False,
         observacao=(
-            "Mapeado em docs/mapa-portais-juridicos.md; adaptador só "
-            "entra se houver consulta pública oficial sem login/captcha."
+            "Juizados Especiais. Consulta pública sem login, mas com "
+            "captcha de imagem: adaptador futuro no modo assistido "
+            "(humano digita o código). Sem documentos públicos."
+        ),
+    )
+
+
+def _eproc_ba() -> Portal:
+    return Portal(
+        id="eproc-ba",
+        nome="TJBA — eproc (piloto)",
+        fonte="TJBA/eproc (consulta pública via RPA)",
+        url_consulta=(
+            "https://eproc1g.tjba.jus.br/eproc/"
+            "externo_controlador.php?acao=processo_consulta_publica"
+        ),
+        escopo=("8", "05"),
+        implementado=False,
+        observacao=(
+            "Piloto em poucas varas; consulta pública com captcha. "
+            "Mapeado para quando expandir."
         ),
     )
 
 
 def registro() -> dict[str, Portal]:
-    portais = [_tjba_pje(), _projudi_ba()]
+    portais = [_tjba_pje(), _projudi_ba(), _eproc_ba()]
     return {p.id: p for p in portais}

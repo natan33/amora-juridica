@@ -60,7 +60,13 @@ def consultar(
     portal_id: str = "tjba-pje",
     fabrica_navegador: Callable | None = None,
     timeout_total: float = 60.0,
+    aguardar_humano: Callable[[str], None] | None = None,
 ) -> Resultado:
+    """Consulta pública. Se ``aguardar_humano`` for dado (modo
+    assistido, navegador visível), ao detectar captcha o RPA pausa,
+    chama o callback para a PESSOA resolver a verificação na tela e
+    só então continua. Sem callback, para com bloqueado_captcha.
+    O RPA nunca resolve captcha sozinho."""
     portais = registro()
     portal = portais.get(portal_id)
     if portal is None:
@@ -107,23 +113,34 @@ def consultar(
     try:
         return _consultar_com_navegador(
             portal, numero, r, fabrica_navegador or fabrica_padrao(),
-            timeout_total,
+            timeout_total, aguardar_humano,
         ).finalizar()
     finally:
         trava.release()
 
 
-def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total):
+def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total, aguardar_humano=None):
     prazo = time.monotonic() + timeout_total
 
     def estourou() -> bool:
         return time.monotonic() > prazo
 
+    def pagina_sem_captcha(nav):
+        """HTML atual; se houver captcha e modo assistido, pausa
+        para o humano resolver e relê uma vez. Devolve (html, motivo)."""
+        pagina = nav.html()
+        motivo = captcha.detectar_captcha(pagina)
+        if motivo and aguardar_humano is not None:
+            aguardar_humano(motivo)
+            pagina = nav.html()
+            motivo = captcha.detectar_captcha(pagina)
+        return pagina, motivo
+
     try:
         with fabrica() as nav:
             nav.abrir(portal.url_consulta)
-            pagina = nav.html()
-            if motivo := captcha.detectar_captcha(pagina):
+            pagina, motivo = pagina_sem_captcha(nav)
+            if motivo:
                 return _bloqueado(r, motivo)
             if estourou():
                 r.erro = "Tempo esgotado abrindo o portal. Tente de novo."
@@ -154,8 +171,8 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total):
                 r.erro = "Tempo esgotado pesquisando no portal. Tente de novo."
                 return r
 
-            pagina = nav.html()
-            if motivo := captcha.detectar_captcha(pagina):
+            pagina, motivo = pagina_sem_captcha(nav)
+            if motivo:
                 return _bloqueado(r, motivo)
             if parsers.nao_encontrado(pagina):
                 r.status = STATUS_NAO_ENCONTRADO
@@ -175,8 +192,8 @@ def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total):
                     # Só mesmo host oficial: nunca seguir link para fora.
                     if urlparse(destino).netloc == urlparse(portal.url_consulta).netloc:
                         nav.abrir(destino)
-                        detalhe = nav.html()
-                        if motivo := captcha.detectar_captcha(detalhe):
+                        detalhe, motivo = pagina_sem_captcha(nav)
+                        if motivo:
                             return _bloqueado(r, motivo)
                         movimentacoes = parsers.extrair_movimentacoes(detalhe)
             if not movimentacoes:

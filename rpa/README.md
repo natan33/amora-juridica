@@ -13,7 +13,10 @@ uma consulta só, resposta em segundos, sem abrir cinco sites.
 - **Captcha nunca é contornado.** SeleniumBase em modo regular (sem
   UC Mode, sem CDP Mode, sem `solve_captcha`). Se o portal pedir
   verificação, o RPA para, devolve `bloqueado_captcha` e o link para
-  a pessoa consultar à mão.
+  a pessoa consultar à mão. No **modo assistido** (`--assistido`,
+  navegador visível), ele pausa para a própria pessoa resolver o
+  captcha na tela e continua depois — todos os portais da Bahia têm
+  captcha, então esse é o caminho realista para uso no escritório.
 - **Só movimentações.** Partes, CPF e documentos nunca são
   extraídos. Documento só entraria se fosse público e sem login —
   hoje nenhum portal mapeado oferece isso, então não baixamos nada.
@@ -28,7 +31,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 .venv/bin/portal-rpa portais
 .venv/bin/portal-rpa consultar 1234567-04.2024.8.05.0001
-.venv/bin/portal-rpa consultar 1234567-04.2024.8.05.0001 --headed  # vendo o navegador
+.venv/bin/portal-rpa consultar 1234567-04.2024.8.05.0001 --assistido  # você resolve o captcha
 .venv/bin/portal-rpa analisar-html pagina-salva.html                # offline
 .venv/bin/portal-rpa servir --porta 8090                           # p/ o backend Go
 ```
@@ -85,6 +88,6 @@ O mapa dos portais (fluxo, campos, captcha, documentos) fica em
 .venv/bin/python -m pytest
 ```
 
-20 testes com navegador fake e HTML de exemplo. Teste com navegador
+22 testes com navegador fake e HTML de exemplo. Teste com navegador
 de verdade é manual (`--headed`) ou marcado `e2e`, fora do run
 padrão — portal de tribunal muda e captcha não se testa no automático.

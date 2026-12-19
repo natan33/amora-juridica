@@ -43,6 +43,12 @@ def main(argv: list[str] | None = None) -> int:
         "--headed", action="store_true", help="mostra o navegador (depuração)"
     )
     p_consultar.add_argument("--timeout", type=float, default=60.0)
+    p_consultar.add_argument(
+        "--assistido",
+        action="store_true",
+        help="navegador visível; se o portal pedir captcha, pausa "
+        "para VOCÊ resolver na tela e continua depois",
+    )
 
     p_html = sub.add_parser(
         "analisar-html", help="extrai movimentações de um HTML salvo (offline)"
@@ -68,11 +74,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.comando == "consultar":
+        aguardar = None
+        if args.assistido:
+            def aguardar(motivo: str) -> None:
+                print(
+                    f"\nO portal pediu verificação ({motivo}). "
+                    "Resolva na janela do navegador e aperte Enter aqui "
+                    "para continuar...",
+                    file=sys.stderr,
+                )
+                input()
         resultado = consultar(
             args.numero,
             portal_id=args.portal,
-            fabrica_navegador=fabrica_padrao(headless=not args.headed),
+            fabrica_navegador=fabrica_padrao(
+                headless=not (args.headed or args.assistido)
+            ),
             timeout_total=args.timeout,
+            aguardar_humano=aguardar,
         )
         print(json.dumps(resultado.para_json(), ensure_ascii=False, indent=2))
         if resultado.status == STATUS_OK:

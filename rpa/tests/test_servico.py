@@ -138,3 +138,34 @@ def test_navegador_quebra_degrada():
         NUMERO_BA, fabrica_navegador=fabrica(Quebrado(["<html></html>"]))
     )
     assert r.status == "erro" and "chrome morreu" in r.erro
+
+
+def test_modo_assistido_humano_resolve_captcha():
+    # Página 1: captcha; humano "resolve" e a página vira o formulário;
+    # pesquisa leva ao detalhe com movimentações.
+    fake = NavegadorFake(
+        [fixture("captcha.html"), fixture("detalhe_tjba.html")]
+    )
+    chamadas = []
+
+    def aguardar(motivo):
+        chamadas.append(motivo)
+        fake._indice = 1  # humano resolveu; portal liberou
+
+    # clicar() no fake avança o índice; já estamos na última página,
+    # então a pesquisa lê o detalhe direto.
+    r = servico.consultar(
+        NUMERO_BA, fabrica_navegador=fabrica(fake), aguardar_humano=aguardar
+    )
+    assert chamadas, "deveria pausar para o humano"
+    assert r.status == "ok" and r.total_movimentacoes == 3
+
+
+def test_modo_assistido_captcha_continua_bloqueia():
+    fake = NavegadorFake([fixture("captcha.html")])
+    r = servico.consultar(
+        NUMERO_BA,
+        fabrica_navegador=fabrica(fake),
+        aguardar_humano=lambda motivo: None,  # humano não resolveu
+    )
+    assert r.status == "bloqueado_captcha"
