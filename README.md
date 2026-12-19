@@ -16,9 +16,10 @@ A pessoa digita o número do processo (20 dígitos), toca em
    (ex.: "Conclusão" = foi para o juiz decidir).
 4. As publicações do processo no Diário de Justiça Eletrônico
    Nacional (DJEN/CNJ) — é de publicação que costuma sair prazo.
-   Mostramos data, tipo, trecho com documento/e-mail/telefone
-   ocultos e link oficial. Publicação aqui não é confirmação de
-   leitura: prazo se confere no diário oficial.
+   Mostramos data, tipo, partes/advogados como no diário, o teor
+   completo (documento/e-mail/telefone ocultos), botão copiar e
+   link oficial. Publicação aqui não é confirmação de leitura:
+   prazo se confere no diário oficial.
 5. Para processos da Bahia, também tenta ler direto da consulta
    pública do TJBA/PJe e cruza as duas fontes.
 6. Opcional: um agente RPA em Python (SeleniumBase) abre o portal
@@ -27,6 +28,16 @@ A pessoa digita o número do processo (20 dígitos), toca em
    portal, feito em segundos. Sem login e sem burlar captcha:
    se o portal pedir verificação, ele para e indica a consulta
    manual. Detalhes em [`rpa/README.md`](rpa/README.md).
+
+7. **Ficha completa** com tudo que identifica o processo (vara,
+   classe, assunto, partes, advogados, última movimentação e
+   publicação), cada campo com a origem; campo sem fonte aparece
+   como "não informado", nunca inventado.
+8. **Planilha do escritório**: importa a base em Excel/CSV (pasta,
+   cliente, vara, comarca, responsável…) **sem sair do navegador**,
+   consulta a fila um por vez, marca divergências planilha × fonte
+   pública e exporta o resultado em Excel/CSV. Detalhes em
+   [`docs/ficha-completa.md`](docs/ficha-completa.md).
 
 Se a base nacional estiver fora do ar ou lenta, o portal explica o
 número mesmo assim e avisa com clareza — nunca mostra tela em branco

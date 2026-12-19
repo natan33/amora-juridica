@@ -77,3 +77,16 @@ imprimir/salvar; funciona no celular com uma mão.
   Judicial/Jus.br (login gov.br ouro, efeito jurídico).
 - DOU/DOE/Querido Diário mapeados sem integração: sem API pública
   de consulta por CNJ ou fora do tema processual.
+
+## Ficha completa e planilha do escritório (19/12/2026, pedido do Natã)
+
+- Escritório trabalha com base em Excel e lê a publicação inteira:
+  o portal mostra "tudo" (pasta, cliente, vara/turma, comarca,
+  qualificação, responsável, advogados, partes) juntando planilha
+  local + DataJud + DJEN, com origem por campo e "não informado"
+  explícito. Partes/OAB aparecem como na publicação pública;
+  CPF/CNPJ/e-mail/telefone sempre redigidos/mascarados na tela.
+- Planilha nunca sai do navegador (importação/exportação locais,
+  libs read/write-excel-file em chunk separado); só o número vai à
+  consulta, no ritmo do rate limit. Divergência é marcada, nunca
+  corrigida em silêncio.
