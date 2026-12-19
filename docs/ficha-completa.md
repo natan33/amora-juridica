@@ -16,7 +16,7 @@ só das divergências.
 | Pasta, ID do cliente, cliente, qualificação, responsável, advogado contrário | só planilha do escritório (fonte pública não tem) |
 | Comarca | planilha do escritório (precedência) ou base nacional CNJ: município do órgão julgador resolvido pelo código IBGE de 7 dígitos ou pelo nome do órgão validado na tabela oficial de municípios do IBGE (embutida no backend) |
 | Tribunal, grau, vara/turma (órgão julgador), classe, assunto, data de ajuizamento, última movimentação | DataJud/CNJ |
-| Partes, advogado(s) com OAB, última publicação, teor completo | publicação pública do DJEN (como no diário) |
+| Partes (nome + polo normalizado + **papel provável**), advogado(s) com OAB, última publicação, teor completo | publicação pública do DJEN (como no diário); papel é inferência pela classe do DataJud, rotulada "publicação DJEN + inferência pela classe", nunca fato — ver `docs/qualificacao-processo.md` §11 |
 | Última movimentação (Bahia) | consulta pública TJBA/PJe ou RPA assistido |
 | CPF/CNPJ | só planilha; **mascarado na tela** (`12.***.***/****-90`), volta como veio apenas na exportação, que é arquivo do próprio escritório gerado no navegador |
 
@@ -40,7 +40,10 @@ oficial (decisão do Natã). Processo sigiloso nunca é exibido.
   linha (planilha + fontes públicas) e as divergências.
 - Divergências marcadas: vara da planilha ≠ órgão da fonte, comarca
   ausente no órgão, cliente fora das partes da publicação, advogado
-  diferente do da publicação, número inválido, não encontrado.
+  diferente do da publicação, qualificação da planilha (normalizada
+  pelas regras do odisseu-agente: Reqte.→Requerente, "exec." ambíguo
+  → revisar) em conflito com o papel provável do cliente no DJEN,
+  número inválido, não encontrado.
 - Exportação `.xlsx`/CSV gerada no navegador: todas as colunas
   originais + status, última movimentação, última publicação e
   divergências. Célula com cara de fórmula é neutralizada.

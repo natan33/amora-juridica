@@ -307,6 +307,15 @@ func TestPublicacoesDJENRedigidas(t *testing.T) {
 			t.Errorf("dado sensível vazou: %s em %q", vazamento, trecho)
 		}
 	}
+	// Papel provável: polo PASSIVO da publicação + classe do DataJud
+	// (Procedimento Comum) -> réu(ré), sempre rotulado como inferência.
+	dest := dests[0].(map[string]any)
+	if dest["polo"] != "polo passivo" || dest["polo_original"] != "PASSIVO" ||
+		dest["papel_provavel"] != "réu(ré)" ||
+		!strings.Contains(dest["papel_origem"].(string), "inferência pela classe") ||
+		!strings.Contains(dest["papel_incerteza"].(string), "provável") {
+		t.Errorf("papel provável não rotulado: %v", dest)
+	}
 	if corpo["fontes"].(map[string]any)["djen"] != "ok" {
 		t.Errorf("fonte djen inesperada: %v", corpo["fontes"])
 	}

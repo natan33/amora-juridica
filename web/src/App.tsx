@@ -348,9 +348,23 @@ function Resultado({ resposta }: { resposta: RespostaProcesso }) {
                     {pub.destinatarios?.length ? (
                       <span>
                         Partes/advogados na publicação:{" "}
-                        {pub.destinatarios.map((d) =>
-                          [d.nome, ...(d.advogados ?? [])].filter(Boolean).join(" · "),
-                        ).join(" | ")}
+                        {pub.destinatarios.map((d) => {
+                          const parte = d.nome
+                            ? `${d.nome}${d.polo ? ` (${d.polo}` : ""}` +
+                              `${d.papel_provavel ? ` — papel provável: ${d.papel_provavel}` : d.polo ? " — papel não inferido, revisar" : ""}` +
+                              `${d.polo ? ")" : ""}`
+                            : "";
+                          return [parte, ...(d.advogados ?? [])]
+                            .filter(Boolean).join(" · ");
+                        }).join(" | ")}
+                        {pub.destinatarios.some((d) => d.papel_provavel) && (
+                          <small>
+                            {" "}Papel provável = publicação DJEN + inferência
+                            pela classe do processo; não é confirmado.
+                            Terceiro interessado, quando existe, aparece no
+                            polo ativo.
+                          </small>
+                        )}
                       </span>
                     ) : null}
                     {pub.texto ? (

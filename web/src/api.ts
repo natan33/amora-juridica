@@ -43,7 +43,12 @@ export interface FontePortal {
 
 export interface Destinatario {
   nome?: string;
-  polo?: string;
+  polo?: string; // normalizado: "polo ativo" | "polo passivo"
+  polo_original?: string; // rótulo como veio da publicação ("A", "ATIVO")
+  papel_provavel?: string; // inferência pela classe, nunca fato
+  papel_origem?: string;
+  papel_incerteza?: string;
+  revisar?: boolean;
   advogados?: string[];
 }
 

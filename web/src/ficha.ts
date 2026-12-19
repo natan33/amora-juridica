@@ -4,6 +4,7 @@
 // precisa saber o que falta, não adivinhar. Nada é inventado.
 import type { RespostaProcesso } from "./api";
 import type { LinhaPlanilha } from "./planilha";
+import { familiaDoPapel, normalizarQualificacao } from "./qualificacao";
 
 export const NAO_INFORMADO = "não informado na fonte pública";
 
@@ -34,8 +35,13 @@ function unicos(valores: (string | undefined)[]): string[] {
 
 export function partesDaPublicacao(r: RespostaProcesso): string[] {
   return unicos((r.publicacoes ?? []).flatMap((p) =>
-    (p.destinatarios ?? []).map((d) =>
-      d.nome ? (d.polo ? `${d.nome} (${d.polo})` : d.nome) : undefined)));
+    (p.destinatarios ?? []).map((d) => {
+      if (!d.nome) return undefined;
+      const papel = d.papel_provavel
+        ? `papel provável: ${d.papel_provavel}` : "papel não inferido — revisar";
+      const polo = d.polo ? `, ${d.polo}` : "";
+      return `${d.nome} (${papel}${polo})`;
+    })));
 }
 
 export function advogadosDaPublicacao(r: RespostaProcesso): string[] {
@@ -54,6 +60,22 @@ function ultimaPublicacao(r: RespostaProcesso): string {
   const pub = r.publicacoes?.[0];
   if (!pub) return "";
   return [pub.data?.slice(0, 10), pub.tipo, pub.orgao].filter(Boolean).join(" · ");
+}
+
+function campoQualificacao(linha?: LinhaPlanilha): CampoFicha {
+  if (!linha?.qualificacao) {
+    return { rotulo: "Qualificação", valor: NAO_INFORMADO, origem: "—" };
+  }
+  const q = normalizarQualificacao(linha.qualificacao);
+  if (q.situacao === "revisar") {
+    return { rotulo: "Qualificação",
+      valor: `${q.original} (revisar: ${q.motivos.join("; ")})`,
+      origem: "planilha do escritório" };
+  }
+  return { rotulo: "Qualificação", valor: q.sugestao,
+    origem: q.situacao === "ajustado"
+      ? `planilha do escritório (normalizada; original: "${q.original}")`
+      : "planilha do escritório" };
 }
 
 export function montarFicha(
@@ -82,7 +104,7 @@ export function montarFicha(
         : (p?.comarca_origem ?? "base nacional CNJ")),
     campo("Classe", p?.classe ?? "", "DataJud/CNJ"),
     campo("Assunto", p?.assuntos?.join(", ") ?? "", "DataJud/CNJ"),
-    daPlanilha("Qualificação", linha?.qualificacao),
+    campoQualificacao(linha),
     campo("CPF/CNPJ", linha?.documento ? mascararDocumento(linha.documento) : "",
       "planilha do escritório (mascarado na tela)"),
     daPlanilha("Responsável", linha?.responsavel),
@@ -91,7 +113,8 @@ export function montarFicha(
       linha?.advogado ? "planilha do escritório" : "publicação DJEN"),
     daPlanilha("Advogado contrário", linha?.advogadoContrario),
     campo("Partes", linha?.partes || partes.join("; "),
-      linha?.partes ? "planilha do escritório" : "publicação DJEN"),
+      linha?.partes ? "planilha do escritório"
+        : "publicação DJEN + inferência pela classe (papel provável, não confirmado)"),
     campo("Data de ajuizamento", p?.data_ajuizamento?.slice(0, 10) ?? "", "DataJud/CNJ"),
     campo("Última movimentação", ultimaMovimentacao(r),
       p?.ultima_movimentacao ? "DataJud/CNJ" : "portal do tribunal"),
@@ -128,6 +151,30 @@ export function divergencias(
   const advogados = advogadosDaPublicacao(r).join(" ");
   if (linha.advogado && advogados && !confere(linha.advogado, advogados)) {
     saida.push(`Advogado: planilha "${linha.advogado}" ≠ publicação "${advogados}"`);
+  }
+  // Qualificação da planilha × papel provável do cliente no DJEN.
+  // Só compara quando o cliente é identificado entre os destinatários
+  // da publicação; sem identificação, não se chuta divergência.
+  if (linha.qualificacao) {
+    const q = normalizarQualificacao(linha.qualificacao);
+    if (q.situacao === "revisar") {
+      saida.push(`Qualificação da planilha "${q.original}" — revisar (${q.motivos.join("; ")})`);
+    } else if (linha.cliente) {
+      const cliente = (r.publicacoes ?? []).flatMap((p) => p.destinatarios ?? [])
+        .find((d) => d.nome && confere(linha.cliente, d.nome));
+      const daPlanilha = familiaDoPapel(q.sugestao);
+      const doDJEN = cliente?.papel_provavel
+        ? familiaDoPapel(cliente.papel_provavel) : undefined;
+      if (cliente && daPlanilha && doDJEN &&
+          (daPlanilha.polo !== doDJEN.polo || daPlanilha.familia !== doDJEN.familia)) {
+        saida.push(`Qualificação: planilha "${q.sugestao}" ≠ papel provável ` +
+          `"${cliente.papel_provavel}" (${cliente.polo ?? "polo não informado"}) ` +
+          `na publicação — conferir`);
+      } else if (cliente?.revisar) {
+        saida.push(`Papel de "${cliente.nome}" na publicação ficou como ` +
+          `"${cliente.polo ?? "sem polo"}" — revisar (classe não mapeada)`);
+      }
+    }
   }
   if (!r.explicacao.valido) {
     saida.push("Número do processo não passou na conferência (dígito verificador)");

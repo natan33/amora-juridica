@@ -30,6 +30,7 @@ import (
 	"portal-processos/backend/internal/cruzamento"
 	"portal-processos/backend/internal/datajud"
 	"portal-processos/backend/internal/djen"
+	"portal-processos/backend/internal/papel"
 	"portal-processos/backend/internal/prazo"
 	"portal-processos/backend/internal/rpa"
 	"portal-processos/backend/internal/tjba"
@@ -318,9 +319,18 @@ type TJBAExposto struct {
 // DestinatarioSimples: parte/advogado como na publicação pública,
 // com redação defensiva de documento/e-mail/telefone.
 type DestinatarioSimples struct {
-	Nome      string   `json:"nome,omitempty"`
-	Polo      string   `json:"polo,omitempty"`
-	Advogados []string `json:"advogados,omitempty"` // "Nome — OAB 12345/BA"
+	Nome string `json:"nome,omitempty"`
+	// Polo normalizado ("polo ativo"/"polo passivo"); PoloOriginal
+	// preserva o rótulo como veio da publicação ("A", "ATIVO"...).
+	Polo         string `json:"polo,omitempty"`
+	PoloOriginal string `json:"polo_original,omitempty"`
+	// PapelProvavel é inferência pela classe (pacote papel), nunca
+	// fato: vem sempre com origem e incerteza. Vazio = só o polo.
+	PapelProvavel  string   `json:"papel_provavel,omitempty"`
+	PapelOrigem    string   `json:"papel_origem,omitempty"`
+	PapelIncerteza string   `json:"papel_incerteza,omitempty"`
+	Revisar        bool     `json:"revisar,omitempty"`
+	Advogados      []string `json:"advogados,omitempty"` // "Nome — OAB 12345/BA"
 }
 
 // PublicacaoSimples é a publicação do DJEN como a tela mostra:
@@ -649,6 +659,21 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		resp.Fontes["rpa"] = "desligado"
 	}
 
+	// Só aceita hit do número exato e sem sigilo. Calculado antes do
+	// DJEN porque a classe (DataJud) alimenta o papel provável das
+	// partes da publicação; sigiloso não entra nem como classe.
+	digitosPedido := soDigitosTexto(numeroTexto)
+	var exatos []datajud.Processo
+	for _, proc := range consulta.Processos {
+		if soDigitosTexto(textoDe(proc.NumeroProcesso)) == digitosPedido && !sigiloso(proc) {
+			exatos = append(exatos, proc)
+		}
+	}
+	classeProcesso := ""
+	if len(exatos) > 0 {
+		classeProcesso = redigir(textoDe(exatos[0].Classe))
+	}
+
 	if s.DJEN != nil {
 		resultadoDJEN := (<-canalDJEN).r
 		resp.Fontes["djen"] = resultadoDJEN.Status
@@ -666,9 +691,28 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 				Orgao: redigir(pub.Orgao), Tipo: redigir(pub.Tipo),
 				Trecho: trecho, Texto: texto,
 			}
+			totalAtivo := 0
 			for _, dest := range pub.Destinatarios {
-				d := DestinatarioSimples{
-					Nome: redigir(dest.Nome), Polo: redigir(dest.Polo),
+				if polo, _ := papel.NormalizarPolo(dest.Polo); polo == "ativo" && dest.Nome != "" {
+					totalAtivo++
+				}
+			}
+			for _, dest := range pub.Destinatarios {
+				d := DestinatarioSimples{Nome: redigir(dest.Nome)}
+				if dest.Nome != "" {
+					// Parte: polo normalizado + papel provável rotulado.
+					// Advogado solto (sem nome de parte) não ganha papel.
+					r := papel.Derivar(classeProcesso, explicacao.RamoJustica,
+						dest.Polo, totalAtivo)
+					d.Polo = r.PoloRotulo
+					if bruto := redigir(strings.TrimSpace(dest.Polo)); bruto != "" &&
+						!strings.EqualFold(bruto, r.PoloRotulo) {
+						d.PoloOriginal = bruto
+					}
+					d.PapelProvavel = r.Papel
+					d.PapelOrigem = r.Origem
+					d.PapelIncerteza = r.Incerteza
+					d.Revisar = r.Revisar
 				}
 				for _, adv := range dest.Advogados {
 					rotulo := redigir(adv.Nome)
@@ -696,14 +740,6 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 		resp.Fontes["djen"] = "desligado"
 	}
 
-	// Só aceita hit do número exato e sem sigilo.
-	digitosPedido := soDigitosTexto(numeroTexto)
-	var exatos []datajud.Processo
-	for _, proc := range consulta.Processos {
-		if soDigitosTexto(textoDe(proc.NumeroProcesso)) == digitosPedido && !sigiloso(proc) {
-			exatos = append(exatos, proc)
-		}
-	}
 	if ehBahia && portal != nil {
 		// Cruzamento só com hit exato e sem sigilo já filtrado:
 		// sigiloso/outro número nunca vaza pela comparação.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analisarCSV, gerarCSV, mapearLinhas, montarExportacao } from "./planilha";
 import { divergencias, mascararDocumento, montarFicha, NAO_INFORMADO } from "./ficha";
+import { normalizarQualificacao } from "./qualificacao";
 import type { RespostaProcesso } from "./api";
 
 // Dados 100% fictícios.
@@ -24,7 +25,10 @@ const resposta: RespostaProcesso = {
   publicacoes: [{
     data: "2026-12-10", tipo: "Intimação", orgao: "2ª Vara Cível",
     texto: "Teor completo fictício.",
-    destinatarios: [{ nome: "Empresa Fictícia LTDA", polo: "ATIVO",
+    destinatarios: [{ nome: "Empresa Fictícia LTDA", polo: "polo ativo",
+      polo_original: "ATIVO", papel_provavel: "autor(a)",
+      papel_origem: "publicação DJEN + inferência pela classe",
+      papel_incerteza: "papel provável, não confirmado",
       advogados: ["Dra. Fictícia — OAB 12345/BA"] }],
   }],
   fontes: { datajud: "ok", djen: "ok" },
@@ -91,5 +95,42 @@ describe("ficha completa", () => {
 
   it("mascara CPF", () => {
     expect(mascararDocumento("123.456.789-09")).toBe("***.456.***-09");
+  });
+});
+
+describe("qualificação da planilha (regras do odisseu-agente)", () => {
+  it("expande abreviação inequívoca e ajusta caixa", () => {
+    expect(normalizarQualificacao("Reqte.").sugestao).toBe("Requerente");
+    expect(normalizarQualificacao("exectdo.").sugestao).toBe("Executado");
+    expect(normalizarQualificacao("AUTOR").sugestao).toBe("Autor");
+    expect(normalizarQualificacao("Requerente").situacao).toBe("ok");
+  });
+  it("ambíguo e placeholder viram revisar, sem chute", () => {
+    expect(normalizarQualificacao("exec.").situacao).toBe("revisar");
+    expect(normalizarQualificacao("autor/réu").situacao).toBe("revisar");
+    expect(normalizarQualificacao("-").situacao).toBe("revisar");
+    expect(normalizarQualificacao("exec.").sugestao).toBe("");
+  });
+  it("ficha mostra papel provável com origem e qualificação normalizada", () => {
+    const imp = mapearLinhas(analisarCSV(CSV.replace("Requerente", "Reqte.")));
+    const ficha = montarFicha(resposta, imp.linhas[0]);
+    const por = Object.fromEntries(ficha.map((c) => [c.rotulo, c]));
+    expect(por["Partes"].valor).toContain("papel provável: autor(a), polo ativo");
+    expect(por["Partes"].origem).toContain("inferência pela classe");
+    expect(por["Qualificação"].valor).toBe("Requerente");
+    expect(por["Qualificação"].origem).toContain('original: "Reqte."');
+  });
+  it("divergência quando planilha diz polo oposto ao do DJEN", () => {
+    const imp = mapearLinhas(analisarCSV(CSV.replace("Requerente", "Requerido")));
+    const divs = divergencias(resposta, imp.linhas[0]);
+    expect(divs.some((d) => d.startsWith("Qualificação:"))).toBe(true);
+  });
+  it("sinônimo da mesma família não é divergência; ambíguo é revisar", () => {
+    const imp = mapearLinhas(analisarCSV(CSV)); // Requerente × autor(a)
+    expect(divergencias(resposta, imp.linhas[0])
+      .some((d) => d.startsWith("Qualificação"))).toBe(false);
+    const imp2 = mapearLinhas(analisarCSV(CSV.replace("Requerente", "exec.")));
+    expect(divergencias(resposta, imp2.linhas[0])
+      .some((d) => d.includes("revisar"))).toBe(true);
   });
 });
