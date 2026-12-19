@@ -127,8 +127,8 @@ export default function App() {
       <div ref={resultadoRef} tabIndex={-1} className="resultado">
         {estado.tipo === "buscando" && (
           <p role="status" className="cartao">
-            Estamos consultando a base pública nacional. Pode levar alguns
-            segundos…
+            Consultando a base nacional, pode demorar um pouco (até um
+            minuto). Não feche esta tela…
           </p>
         )}
         {estado.tipo === "erro" && (

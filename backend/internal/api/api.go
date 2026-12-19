@@ -75,10 +75,10 @@ func Novo() *Servidor {
 		}
 	}
 	return &Servidor{
-		DataJud:      datajud.Novo(datajud.Opcoes{Timeout: 12 * time.Second, CacheTTL: time.Hour}),
-		TJBA:         tjba.Novo(tjba.Opcoes{Timeout: 10 * time.Second}),
+		DataJud:      datajud.Novo(datajud.Opcoes{Timeout: 45 * time.Second, CacheTTL: time.Hour}),
+		TJBA:         tjba.Novo(tjba.Opcoes{Timeout: 20 * time.Second}),
 		RPA:          rpa.Novo(),
-		DJEN:         djen.Novo(djen.Opcoes{}),
+		DJEN:         djen.Novo(djen.Opcoes{Timeout: 20 * time.Second}),
 		Origens:      origens,
 		StaticDir:    static,
 		ConfiarProxy: os.Getenv("TRUST_PROXY") == "1",
@@ -551,10 +551,9 @@ func (s *Servidor) processo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	limite := 15 * time.Second
-	if s.RPA != nil {
-		limite = 25 * time.Second // navegador do RPA demora mais
-	}
+	// DataJud é lento/instável (ainda mais de fora do Brasil): o limite
+	// precisa caber a consulta externa mais lenta (45s) com folga.
+	limite := 50 * time.Second
 	ctx, cancelar := context.WithTimeout(r.Context(), limite)
 	defer cancelar()
 

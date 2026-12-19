@@ -24,7 +24,7 @@ func main() {
 		Handler:           api.Novo().Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       20 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      70 * time.Second, // handler de processo pode levar ~50s
 		IdleTimeout:       60 * time.Second,
 	}
 	go func() {

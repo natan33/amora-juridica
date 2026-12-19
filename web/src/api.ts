@@ -80,7 +80,7 @@ export async function consultarProcesso(
   numero: string,
 ): Promise<RespostaProcesso> {
   const controlador = new AbortController();
-  const relogio = setTimeout(() => controlador.abort(), 25000);
+  const relogio = setTimeout(() => controlador.abort(), 60000);
   try {
     const resposta = await fetch(
       `${BASE}/api/processo?numero=${encodeURIComponent(numero)}`,
