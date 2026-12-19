@@ -56,7 +56,8 @@ cd web && npm install && npm run dev
 |---|---|
 | `GET /api/saude` | Saúde do serviço |
 | `GET /api/validar?numero=...` | Valida e explica o número, offline |
-| `GET /api/processo?numero=...` | Explicação + DataJud (+ TJBA se Bahia) |
+| `GET /api/processo?numero=...` | Explicação + DataJud (+ TJBA/RPA se Bahia) |
+| `GET /api/prazo?data=AAAA-MM-DD&dias=5` | Estimativa de vencimento em dias úteis (CPC) |
 
 Variáveis: veja `.env.example` (`DATAJUD_API_KEY` opcional,
 `ALLOWED_ORIGINS` para front em outro domínio, `PORT`, `STATIC_DIR`,

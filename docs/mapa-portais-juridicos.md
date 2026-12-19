@@ -1,0 +1,85 @@
+# Mapa de portais jurídicos públicos (19/12/2026)
+
+Pesquisa na web pública, sem login e sem contornar captcha/WAF.
+Regra do projeto: só consulta pública oficial; captcha = parar
+(ou pausar para o humano no modo assistido); documento só se
+público e sem login.
+
+## Achado principal
+
+**Nenhum portal da Bahia permite consulta pública 100% automática
+sem humano**: PJe tem reCAPTCHA ("Não sou um robô"), Projudi BA tem
+captcha de imagem e o eproc piloto também tem captcha. Por isso o
+RPA tem dois modos: automático até onde o portal deixar (para com
+`bloqueado_captcha`) e **assistido** (abre, preenche, pausa para a
+pessoa resolver o captcha, extrai as movimentações). O DataJud
+segue como a única fonte programática limpa — mas pode atrasar.
+
+## Bahia
+
+### TJBA — PJe consulta pública (1º grau) ✅ adaptador RPA
+- URL oficial: https://consultapublicapje.tjba.jus.br/pje/ConsultaPublica/listView.seam
+- Login: não (processo público). Captcha: **sim**, reCAPTCHA por busca.
+- Campos: número do processo (trechos do CNJ, formulário JSF
+  `fPP:numeroProcesso:*`), nome da parte, advogado, classe, CPF/CNPJ, OAB.
+  **Nós só buscamos por número** — busca por CPF/nome fica fora.
+- Movimentações: sim, tabela Movimento | Documento no detalhe,
+  mais recente primeiro.
+- Documentos sem login: **parcial** — documentos gerados pelo
+  Judiciário (decisão/sentença) aparecem linkados; documentos das
+  partes só com token/login. Sigilo nível 1: sem movimentação;
+  níveis 2–5: nem aparece. **O RPA não baixa documento** nesta fase.
+- Riscos: WAF por rede de origem (já vimos EOF deste ambiente),
+  sessão efêmera do detalhe, 1 captcha por consulta.
+
+### TJBA — Projudi (Juizados Especiais) 🗺️ mapeado
+- URL oficial: https://projudi.tjba.jus.br/projudi/AcessoPublico
+- Login: não. Captcha: **sim, de imagem** (campo Validação + Código).
+- Campos: número do processo + código do captcha.
+- Movimentações: sim, andamento de processo não sigiloso.
+- Documentos sem login: **não** (só partes/advogados habilitados;
+  código de acesso da carta de citação é credencial do caso, não usamos).
+- Próximo adaptador BA, no modo assistido: cobre os Juizados, que
+  o PJe não cobre.
+
+### TJBA — eproc (piloto) 🗺️ mapeado
+- URL: https://eproc1g.tjba.jus.br/eproc/externo_controlador.php?acao=processo_consulta_publica
+- Piloto em poucas varas (desde 11/11/2025), substituindo o PJe aos
+  poucos. Consulta pública com captcha. Se expandir, vira adaptador
+  principal.
+
+### Legado
+- e-SAJ/SAJ do TJBA: tramitação vedada desde 31/03/2023 e link de
+  consulta falhando. Tratar como morto, não integrar.
+
+## Outros tribunais (mapa rápido)
+
+| Portal | URL oficial | Login | Captcha | Movimentações | Documentos |
+|---|---|---|---|---|---|
+| e-SAJ TJSP | https://esaj.tjsp.jus.br/cpopg (1º grau) | não | sim (relatado) | sim | senha/login |
+| Projudi TJPR | https://projudi.tjpr.jus.br/projudi_consulta/ | não | reCAPTCHA | sim | não |
+| Projudi TJGO | https://projudi.tjgo.jus.br | a confirmar | a confirmar | sim | — |
+
+**Projudi TJGO é a exceção interessante**: a transparência do TJGO
+documenta webservice público de consulta e recomenda acesso
+automatizado fora do expediente (19h–7h). É o único caso em que o
+tribunal prevê automação — candidato a adaptador programático
+legítimo, validando os termos antes.
+
+## Fontes oficiais complementares
+
+- **DataJud/CNJ**: API pública, capa + movimentações, sem partes.
+  Limite de 120 req/min e uso não comercial sem autorização do CNJ.
+  Atraso varia por tribunal — sempre avisar na tela.
+- **DJEN/Comunica PJe**: publicações com texto, partes e OAB.
+  Leitura pública; nunca confirmar leitura de intimação (efeito
+  jurídico). Bloqueia IP fora do Brasil.
+
+## Não verificado nesta rodada
+
+- Host SPA `pje1g-consulta.tjba.jus.br` (sem fonte pública indexada;
+  só o conhecimento prévio do projeto sustenta).
+- URL exata da consulta pública PJe 2º grau do TJBA.
+- Campos da consulta avançada do Projudi BA.
+- EOF/WAF do consultapublicapje por rede externa (não reproduzível
+  por leitura de texto; premissa do projeto mantida).

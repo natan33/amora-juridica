@@ -25,6 +25,7 @@ import (
 	"portal-processos/backend/internal/cnj"
 	"portal-processos/backend/internal/cruzamento"
 	"portal-processos/backend/internal/datajud"
+	"portal-processos/backend/internal/prazo"
 	"portal-processos/backend/internal/rpa"
 	"portal-processos/backend/internal/tjba"
 )
@@ -83,6 +84,7 @@ func (s *Servidor) Handler() http.Handler {
 	mux.HandleFunc("GET /api/saude", s.saude)
 	mux.HandleFunc("GET /api/validar", s.validar)
 	mux.HandleFunc("GET /api/processo", s.processo)
+	mux.HandleFunc("GET /api/prazo", s.prazo)
 	if s.StaticDir != "" {
 		mux.HandleFunc("/", s.estatico)
 	} else {
@@ -577,4 +579,28 @@ func (s *Servidor) estatico(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepath.Join(s.StaticDir, "index.html"))
+}
+
+// prazo estima vencimento em dias úteis (CPC). Offline e instantâneo:
+// /api/prazo?data=2026-03-02&dias=5&feriados=2026-03-05,2026-03-06
+func (s *Servidor) prazo(w http.ResponseWriter, r *http.Request) {
+	consulta := r.URL.Query()
+	dias, err := strconv.Atoi(consulta.Get("dias"))
+	if consulta.Get("data") == "" || err != nil {
+		escreverJSON(w, http.StatusBadRequest, map[string]any{
+			"erro": "Informe data (disponibilização, AAAA-MM-DD) e dias. " +
+				"Ex.: /api/prazo?data=2026-03-02&dias=5",
+		})
+		return
+	}
+	var feriados []string
+	if v := consulta.Get("feriados"); v != "" {
+		feriados = strings.Split(v, ",")
+	}
+	resultado, err := prazo.Calcular(consulta.Get("data"), dias, feriados)
+	if err != nil {
+		escreverJSON(w, http.StatusBadRequest, map[string]any{"erro": err.Error()})
+		return
+	}
+	escreverJSON(w, http.StatusOK, resultado)
 }
