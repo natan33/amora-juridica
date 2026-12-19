@@ -14,9 +14,14 @@ A pessoa digita o número do processo (20 dígitos), toca em
 3. A última movimentação e o andamento completo, do mais recente
    para o mais antigo, com tradução simples dos termos mais comuns
    (ex.: "Conclusão" = foi para o juiz decidir).
-4. Para processos da Bahia, também tenta ler direto da consulta
+4. As publicações do processo no Diário de Justiça Eletrônico
+   Nacional (DJEN/CNJ) — é de publicação que costuma sair prazo.
+   Mostramos data, tipo, trecho com documento/e-mail/telefone
+   ocultos e link oficial. Publicação aqui não é confirmação de
+   leitura: prazo se confere no diário oficial.
+5. Para processos da Bahia, também tenta ler direto da consulta
    pública do TJBA/PJe e cruza as duas fontes.
-5. Opcional: um agente RPA em Python (SeleniumBase) abre o portal
+6. Opcional: um agente RPA em Python (SeleniumBase) abre o portal
    público do tribunal num navegador, pesquisa o número e traz as
    movimentações — o trabalho repetitivo de entrar de portal em
    portal, feito em segundos. Sem login e sem burlar captcha:
@@ -56,7 +61,7 @@ cd web && npm install && npm run dev
 |---|---|
 | `GET /api/saude` | Saúde do serviço |
 | `GET /api/validar?numero=...` | Valida e explica o número, offline |
-| `GET /api/processo?numero=...` | Explicação + DataJud (+ TJBA/RPA se Bahia) |
+| `GET /api/processo?numero=...` | Explicação + DataJud + publicações DJEN (+ TJBA/RPA se Bahia) |
 | `GET /api/prazo?data=AAAA-MM-DD&dias=5` | Estimativa de vencimento em dias úteis (CPC) |
 
 Variáveis: veja `.env.example` (`DATAJUD_API_KEY` opcional,
@@ -118,3 +123,5 @@ Opções gratuitas comparadas em
 [`docs/hospedagem-gratuita.md`](docs/hospedagem-gratuita.md).
 Resumo: front no Cloudflare Pages; back no Oracle Always Free
 (São Paulo) ou, sem cartão, no Render Free. Nada foi publicado ainda.
+
+Mapa das fontes de publicação (DJEN, DOU, DOE, Querido Diário): [`docs/diarios-oficiais.md`](docs/diarios-oficiais.md). Desligar o DJEN: `DJEN_DESLIGADO=1`.

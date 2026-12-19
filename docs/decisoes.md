@@ -61,3 +61,19 @@ imprimir/salvar; funciona no celular com uma mão.
 - **Documentos:** só se forem públicos e sem login. Nos portais
   mapeados até aqui isso não existe de forma pública, então o RPA
   não baixa documento nenhum.
+
+## Publicações do DJEN (19/12/2026, pedido do Natã)
+
+- **Por quê:** pensando como advogado, publicação/intimação é onde
+  nasce prazo e onde se perde hora entrando em diário por diário.
+  O DJEN é a fonte oficial nacional, com API pública sem login.
+- **Fatia segura:** consulta só por número CNJ exato, em paralelo,
+  cache de 1h, timeout de 10s, teto de 50 publicações, degradação
+  graciosa (403/fora do ar vira aviso, portal segue).
+- **Privacidade:** trecho redigido (CPF/CNPJ/e-mail/telefone),
+  link só https `.jus.br`, lista de partes/OAB **não** exibida —
+  decisão do Natã pendente (ver `docs/diarios-oficiais.md`).
+- **Nunca** confirmar leitura/intimação nem automatizar Domicílio
+  Judicial/Jus.br (login gov.br ouro, efeito jurídico).
+- DOU/DOE/Querido Diário mapeados sem integração: sem API pública
+  de consulta por CNJ ou fora do tema processual.
