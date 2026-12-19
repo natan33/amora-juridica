@@ -1,0 +1,207 @@
+"""Orquestração da consulta RPA: abrir → checar captcha → preencher
+→ pesquisar → checar captcha de novo → extrair movimentações.
+
+Uma consulta por vez por portal (trava), timeout total claro e
+degradação graciosa: qualquer falha vira Resultado com status e
+explicação, nunca exceção para quem chamou.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable
+from urllib.parse import urljoin, urlparse
+
+from . import captcha, cnj, parsers
+from .modelos import (
+    STATUS_BLOQUEADO_CAPTCHA,
+    STATUS_ERRO,
+    STATUS_FORA_DE_ESCOPO,
+    STATUS_NAO_ENCONTRADO,
+    STATUS_OK,
+    Resultado,
+)
+from .navegador import fabrica_padrao
+from .portais import Portal, registro
+
+_travas: dict[str, threading.Lock] = {}
+_travas_mu = threading.Lock()
+
+
+def _trava(portal_id: str) -> threading.Lock:
+    with _travas_mu:
+        return _travas.setdefault(portal_id, threading.Lock())
+
+
+def _base(portal: Portal, numero_formatado: str) -> Resultado:
+    return Resultado(
+        ok=False,
+        status=STATUS_ERRO,
+        fonte=portal.fonte,
+        numero_formatado=numero_formatado,
+        url_consulta=portal.url_consulta,
+    )
+
+
+def _bloqueado(resultado: Resultado, motivo: str) -> Resultado:
+    resultado.status = STATUS_BLOQUEADO_CAPTCHA
+    resultado.erro = (
+        "O portal exigiu verificação anti-robô (captcha) nesta "
+        "consulta e este RPA não tenta passar por captcha. "
+        f"Motivo detectado: {motivo}. Consulte à mão no link "
+        "oficial ou use o DataJud como fonte complementar."
+    )
+    return resultado
+
+
+def consultar(
+    numero_texto: str,
+    portal_id: str = "tjba-pje",
+    fabrica_navegador: Callable | None = None,
+    timeout_total: float = 60.0,
+) -> Resultado:
+    portais = registro()
+    portal = portais.get(portal_id)
+    if portal is None:
+        r = Resultado(
+            ok=False,
+            status=STATUS_ERRO,
+            fonte="RPA",
+            numero_formatado=numero_texto,
+            url_consulta="",
+            erro=f"Portal desconhecido: {portal_id!r}. "
+            f"Conhecidos: {', '.join(sorted(portais))}.",
+        )
+        return r.finalizar()
+    try:
+        numero = cnj.parse(numero_texto)
+    except ValueError as e:
+        r = _base(portal, numero_texto)
+        r.erro = str(e)
+        return r.finalizar()
+    r = _base(portal, numero.formatado)
+    if not numero.digito_valido():
+        r.erro = "Dígito verificador (módulo 97) não confere."
+        return r.finalizar()
+    if portal.escopo and (numero.justica, numero.tribunal) != portal.escopo:
+        r.status = STATUS_FORA_DE_ESCOPO
+        r.erro = (
+            f"O portal {portal.nome} atende só números "
+            f"J={portal.escopo[0]} TR={portal.escopo[1]}; este é de "
+            "outro tribunal, que tem portal próprio."
+        )
+        return r.finalizar()
+    if not portal.implementado:
+        r.status = STATUS_FORA_DE_ESCOPO
+        r.erro = (
+            f"O portal {portal.nome} ainda não tem adaptador RPA. "
+            + portal.observacao
+        )
+        return r.finalizar()
+
+    trava = _trava(portal.id)
+    if not trava.acquire(timeout=5):
+        r.erro = "Já há uma consulta em andamento neste portal. Tente de novo em instantes."
+        return r.finalizar()
+    try:
+        return _consultar_com_navegador(
+            portal, numero, r, fabrica_navegador or fabrica_padrao(),
+            timeout_total,
+        ).finalizar()
+    finally:
+        trava.release()
+
+
+def _consultar_com_navegador(portal, numero, r, fabrica, timeout_total):
+    prazo = time.monotonic() + timeout_total
+
+    def estourou() -> bool:
+        return time.monotonic() > prazo
+
+    try:
+        with fabrica() as nav:
+            nav.abrir(portal.url_consulta)
+            pagina = nav.html()
+            if motivo := captcha.detectar_captcha(pagina):
+                return _bloqueado(r, motivo)
+            if estourou():
+                r.erro = "Tempo esgotado abrindo o portal. Tente de novo."
+                return r
+
+            preenchidos = 0
+            for trecho, valor in numero.trechos().items():
+                seletor = portal.campos_trechos.get(trecho)
+                if seletor and nav.preencher(seletor, valor):
+                    preenchidos += 1
+            if preenchidos == 0 and portal.campo_unico:
+                if nav.preencher(portal.campo_unico, numero.formatado):
+                    preenchidos = 1
+            if preenchidos == 0:
+                r.erro = (
+                    "Não encontrei o campo do número do processo na "
+                    "página; o portal pode ter mudado de layout. "
+                    "Confira à mão no link oficial."
+                )
+                return r
+            if not nav.clicar(portal.botoes_pesquisa):
+                r.erro = (
+                    "Preenchi o número, mas não encontrei o botão de "
+                    "pesquisa; o portal pode ter mudado de layout."
+                )
+                return r
+            if estourou():
+                r.erro = "Tempo esgotado pesquisando no portal. Tente de novo."
+                return r
+
+            pagina = nav.html()
+            if motivo := captcha.detectar_captcha(pagina):
+                return _bloqueado(r, motivo)
+            if parsers.nao_encontrado(pagina):
+                r.status = STATUS_NAO_ENCONTRADO
+                r.avisos.append(
+                    "O portal não retornou o processo: pode ser "
+                    "sigiloso, de outro grau/sistema (ex.: Projudi, "
+                    "SAJ) ou número digitado errado. Não prova "
+                    "inexistência."
+                )
+                return r
+
+            movimentacoes = parsers.extrair_movimentacoes(pagina)
+            if not movimentacoes:
+                link = parsers.link_detalhe(pagina)
+                if link:
+                    destino = urljoin(nav.url_atual() or portal.url_consulta, link)
+                    # Só mesmo host oficial: nunca seguir link para fora.
+                    if urlparse(destino).netloc == urlparse(portal.url_consulta).netloc:
+                        nav.abrir(destino)
+                        detalhe = nav.html()
+                        if motivo := captcha.detectar_captcha(detalhe):
+                            return _bloqueado(r, motivo)
+                        movimentacoes = parsers.extrair_movimentacoes(detalhe)
+            if not movimentacoes:
+                r.status = STATUS_NAO_ENCONTRADO
+                r.avisos.append(
+                    "A consulta respondeu, mas nenhuma movimentação "
+                    "foi reconhecida na página (layout novo ou "
+                    "processo sem andamentos públicos). Confira à "
+                    "mão no link oficial."
+                )
+                return r
+            r.ok = True
+            r.status = STATUS_OK
+            r.movimentacoes = movimentacoes
+            r.avisos.append(
+                "Fonte: portal do tribunal via RPA, só data/hora e "
+                "nome das movimentações — sem partes, advogados ou "
+                "documentos."
+            )
+            return r
+    except Exception as e:  # navegador/rede: degrada, não derruba
+        r.status = STATUS_ERRO
+        r.erro = (
+            f"Não consegui consultar o portal agora ({type(e).__name__}: "
+            f"{e}). Tente de novo em alguns minutos ou consulte à "
+            "mão no link oficial."
+        )
+        return r
