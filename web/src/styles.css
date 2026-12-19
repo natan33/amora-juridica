@@ -1,0 +1,66 @@
+/* Critérios: fonte grande, alvo de toque >= 52px, contraste AA,
+   foco sempre visível, uma coluna, nada de texto miúdo essencial. */
+:root {
+  --texto: #14213d;
+  --fundo: #f7f8fa;
+  --cartao: #ffffff;
+  --principal: #0b4ea2;
+  --principal-texto: #ffffff;
+  --borda: #c9d2e0;
+  --alerta-fundo: #fff4e0;
+  --erro-fundo: #fdecec;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-size: 18px; line-height: 1.55; }
+.pagina { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 2rem; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; word-break: break-all; margin-top: 0; }
+h3 { margin-top: 0; }
+.subtitulo { font-size: 1.1rem; margin-top: 0; }
+label { display: block; font-weight: 700; font-size: 1.15rem; margin-top: 24px; }
+.ajuda, .contador { color: #33415c; margin: 6px 0; }
+input {
+  width: 100%; min-height: 60px; font-size: 1.3rem; letter-spacing: 0.02em;
+  padding: 12px 14px; border: 2px solid var(--borda); border-radius: 12px;
+  background: var(--cartao); color: var(--texto);
+}
+button {
+  width: 100%; min-height: 60px; margin-top: 16px; font-size: 1.25rem;
+  font-weight: 700; border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--principal); color: var(--principal-texto);
+}
+button:disabled { background: #8aa5c4; cursor: not-allowed; }
+button.secundario {
+  background: var(--cartao); color: var(--principal);
+  border: 2px solid var(--principal); font-size: 1.05rem; min-height: 52px;
+}
+:focus-visible { outline: 4px solid #f2b705; outline-offset: 2px; }
+.resultado { margin-top: 24px; }
+.resultado:focus { outline: none; }
+.cartao {
+  background: var(--cartao); border: 1px solid var(--borda);
+  border-radius: 16px; padding: 20px; margin-bottom: 16px;
+}
+.cartao.erro { background: var(--erro-fundo); }
+.alerta { background: var(--alerta-fundo); border-radius: 12px; padding: 14px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+.ultima { font-size: 1.1rem; }
+.linha-do-tempo { list-style: none; margin: 0; padding: 0; }
+.linha-do-tempo li {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 14px 0 14px 18px; border-left: 4px solid var(--principal);
+  margin-left: 6px; position: relative;
+}
+.linha-do-tempo time { color: #33415c; font-size: 0.95rem; }
+.linha-do-tempo span { color: #33415c; }
+.avisos ul { padding-left: 22px; }
+footer { color: #33415c; margin-top: 32px; }
+@media print {
+  form, button { display: none; }
+  body { background: #fff; }
+}
